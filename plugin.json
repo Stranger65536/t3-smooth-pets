@@ -2,11 +2,69 @@
   "id": "t3-smooth-pets",
   "name": "T3 Smooth Pets",
   "description": "An animated window companion with a saved home.",
-  "version": "0.3.0",
-  "apiVersion": 1,
-  "permissions": ["ui"],
+  "version": "0.4.0",
+  "apiVersion": 2,
+  "permissions": [
+    "ui"
+  ],
   "entries": {
-    "web": ["motion.js", "placement.js", "behavior.js", "library.js", "web.js"],
-    "styles": ["overlay.css"]
-  }
+    "web": [
+      "motion.js",
+      "placement.js",
+      "behavior.js",
+      "library.js",
+      "catalog.js",
+      "web.js"
+    ],
+    "styles": [
+      "overlay.css"
+    ]
+  },
+  "assets": [
+    "mascots/archive-codex.webp",
+    "mascots/archive-claude.webp",
+    "mascots/archive-copilot.webp",
+    "mascots/archive-kiro.webp",
+    "mascots/archive-cline.webp",
+    "mascots/archive-roo.webp",
+    "mascots/archive-goose.webp",
+    "mascots/archive-cursor.webp",
+    "mascots/archive-gemini.webp",
+    "mascots/archive-opencode.webp",
+    "mascots/archive-deepseek.webp",
+    "mascots/archive-openclaw.svg",
+    "mascots/archive-trae.webp",
+    "mascots/archive-codebuddy.webp",
+    "mascots/archive-hermes.webp",
+    "mascots/archive-pi.webp",
+    "mascots/archive-antigravity.webp",
+    "mascots/archive-kimi.webp",
+    "mascots/archive-qwen.webp",
+    "mascots/archive-windsurf.webp",
+    "mascots/extra-deepseek-desktop-whale.webp",
+    "mascots/extra-deepseek-blue-whale.webp",
+    "mascots/extra-brand-icons-pi.webp",
+    "mascots/extra-brand-icons-antigravity-color.webp",
+    "mascots/extra-brand-icons-openclaw-color.webp",
+    "mascots/extra-codex-dewey.webp",
+    "mascots/extra-codex-fireball.webp",
+    "mascots/extra-codex-rocky.webp",
+    "mascots/extra-codex-seedy.webp",
+    "mascots/extra-codex-stacky.webp",
+    "mascots/extra-codex-bsod.webp",
+    "mascots/extra-codex-null-signal.webp",
+    "mascots/extra-claude-code-clawd-thinking.webp",
+    "mascots/extra-claude-code-clawd-typing.webp",
+    "mascots/extra-claude-code-clawd-building.webp",
+    "mascots/extra-claude-code-clawd-headphones-groove.webp",
+    "mascots/extra-claude-code-clawd-juggling.webp",
+    "mascots/extra-brand-icons-cursor.webp",
+    "mascots/extra-brand-icons-gemini-color.webp",
+    "mascots/extra-brand-icons-opencode.webp",
+    "mascots/extra-opencode-buddy-presets.webp",
+    "mascots/desk-codex.webp",
+    "mascots/desk-clawd.webp",
+    "mascots/desk-moffy.webp",
+    "mascots/desk-dafeiyu.webp"
+  ]
 }

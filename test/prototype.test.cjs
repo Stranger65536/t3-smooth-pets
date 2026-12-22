@@ -8,6 +8,24 @@ const { connectPetClock, frameIndex, frameTransition, rigPose } = require("../mo
 const { homePoint, normalizedHome, safePoint } = require("../placement.js");
 const { sheetSize } = require("../library.js");
 
+test("the shipped catalog declares all 45 assets and chooses one pet by default", () => {
+  const root = path.join(__dirname, "..");
+  const manifest = require("../plugin.json");
+  const source = manifest.entries.web.map((entry) => fs.readFileSync(path.join(root, entry), "utf8")).join("\n");
+  const host = { React: {}, register() {}, settings() {} };
+  const { catalog, prefs, resolve } = new Function("host", source +
+    "\nreturn { catalog: MASCOT_CATALOG, prefs: preferencesOf, resolve: resolvePet };")(host);
+  assert.equal(catalog.length, 45);
+  assert.deepEqual(catalog.map((pet) => pet.path), manifest.assets);
+  assert.equal(new Set(catalog.map((pet) => pet.id)).size, 45);
+  for (const file of manifest.assets) assert.ok(fs.statSync(path.join(root, file)).size > 0);
+  assert.equal(prefs({ companion: true }).playmateEnabled, false);
+  assert.equal(prefs({ playmateEnabled: true }).playmateEnabled, true);
+  assert.equal(resolve(catalog, {}, "codex").name, "Codex");
+  assert.equal(resolve(catalog, {}, "default").name, "Dafeiyu");
+  assert.equal(resolve(catalog, { codex: "none" }, "codex"), null);
+});
+
 test("legacy sheet dimensions can be rejected before bitmap decoding", () => {
   const png = Buffer.alloc(24);
   png.writeUInt32BE(0x89504e47);

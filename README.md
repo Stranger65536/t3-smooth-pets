@@ -1,6 +1,6 @@
 # T3 Smooth Pets
 
-T3 Smooth Pets provides animated window companions with saved homes. Ember and Brook roam near home, greet each other, high-five, and return home to sleep. An active thread can show up to three subagents and an overflow count. See [SPEC.md](SPEC.md) for the release requirements.
+T3 Smooth Pets provides animated window companions with saved homes. A single main pet roams near home and returns home to sleep. Enable an idle playmate to see greetings and high-fives. An active thread can show subagent pets and an overflow count. See [SPEC.md](SPEC.md) for the release requirements.
 
 Open [prototype/index.html](prototype/index.html) locally to replay the shared sequence or the interruption sequence. Both use the same character design, placements, and event timing. Reduced-motion mode provides manual pose stepping. The current art and motion are for comparison.
 
@@ -9,6 +9,8 @@ Load this project as a local extension in **Settings → Extensions**. Stock T3E
 Drag the main pet by its body to set its home. Protected controls retain their pointer input. Press Escape to cancel the drag, or focus the pet with Tab and move it with the arrow keys. Shift increases the step size, and Enter gets its attention. The extension remembers the home across reloads and remaps it when the window changes size.
 
 Extension Settings includes per-agent selection, reset, hide, pin, quiet mode, and controls for size, roaming radius, and sleep delay. It also accepts up to four legacy 1536 × 2288 PNG/WebP sheets under 2 MiB each. The built-in pair uses the rig, and imported pets play their own sprite frames.
+
+The library contains Codex, Clawd, Moffy, and Dafeiyu from Desk Pets, the 20 primary mascots in the supplied pack, its 21 extra images, and the two original rigged companions. Mascot assets use the same movement scheduler, pose blending, and interruptible state transitions. Animated sheets retain their source clips, while static sprites use procedural motion. See [mascot attribution](MASCOT-SOURCES.txt) for the original asset links and usage notes.
 
 On Windows, run `./package-extension.ps1` to build the ZIP in `dist/`, then choose **Upload ZIP** in T3EX. Window-wide persistence targets the companion patch for T3 Code 0.1.17. Stock T3EX uses the main-chat overlay.
 

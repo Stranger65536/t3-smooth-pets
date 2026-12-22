@@ -1,0 +1,77 @@
+Twenty coding tools • image sources
+The community selections are interchangeable. Inclusion does not imply endorsement or grant reuse rights.
+
+OpenAI Codex • OpenAI pet • First idle frame from the OpenAI demo.
+main/01-OpenAI-Codex-Codey.png  https://learn.chatgpt.com/images/codex/app/pets/codex-spritesheet.webp
+Claude Code • Mascot · fan artwork • Pixel crab from Clawd on Desk.
+main/02-Claude-Code-Clawd.gif  https://raw.githubusercontent.com/rullerzhou-afk/clawd-on-desk/HEAD/assets/gif/clawd-idle.gif
+GitHub Copilot • Brand icon • Goggles and headset, drawn by Lobe Icons.
+main/03-GitHub-Copilot-Copilot-robot.png  https://raw.githubusercontent.com/lobehub/lobe-icons/HEAD/packages/static-png/light/githubcopilot.png
+Kiro • Brand icon • Ghost mark from Lobe Icons.
+main/04-Kiro-Ghost.png  https://raw.githubusercontent.com/lobehub/lobe-icons/HEAD/packages/static-png/light/kiro.png
+Cline • Project icon • App icon from the Cline repository.
+main/05-Cline-Cline-robot.png  https://raw.githubusercontent.com/cline/cline/HEAD/assets/icons/icon.png
+Roo Code • Project icon • Extension icon from the Roo Code repository.
+main/06-Roo-Code-Kangaroo.png  https://raw.githubusercontent.com/RooCodeInc/Roo-Code/HEAD/src/assets/icons/icon.png
+goose • Brand icon • Bird silhouette from Lobe Icons.
+main/07-goose-Flying-goose.png  https://raw.githubusercontent.com/lobehub/lobe-icons/HEAD/packages/static-png/light/goose.png
+Cursor • Community pet • Cat from Clawd on Desk for Cursor Agent.
+main/08-Cursor-Calico.gif  https://raw.githubusercontent.com/rullerzhou-afk/clawd-on-desk/HEAD/assets/gif/calico-idle.gif
+Gemini CLI • Community pet • Cloud from Clawd on Desk for Gemini CLI.
+main/09-Gemini-CLI-Cloudling.gif  https://raw.githubusercontent.com/rullerzhou-afk/clawd-on-desk/HEAD/assets/gif/cloudling-idle.gif
+OpenCode • Community pet • Duck from CoPet, which supports OpenCode.
+main/10-OpenCode-Waddly-Duck.gif  https://raw.githubusercontent.com/ChanceYu/CoPet/HEAD/public/pets/duck.gif
+DeepSeek Harness • Project animation • The 60-frame whale from the DeepSeek chat interface.
+main/11-DeepSeek-Harness-Running-whale.png  https://raw.githubusercontent.com/deepseek-ai/DeepSeek-Harness/HEAD/packages/client/ui-chat/src/client/assets/running-whale@2x.png
+OpenClaw • Project artwork • Pixel art from the OpenClaw documentation.
+main/12-OpenClaw-Pixel-lobster.svg  https://raw.githubusercontent.com/openclaw/openclaw/HEAD/docs/assets/pixel-lobster.svg
+TRAE • Brand icon • Green robot mark from Lobe Icons.
+main/13-TRAE-Pixel-robot.png  https://raw.githubusercontent.com/lobehub/lobe-icons/HEAD/packages/static-png/light/trae-color.png
+CodeBuddy • Brand icon • Blue and purple robot mark from Lobe Icons.
+main/14-CodeBuddy-Robot-face.png  https://raw.githubusercontent.com/lobehub/lobe-icons/HEAD/packages/static-png/light/codebuddy-color.png
+Hermes Agent • Community artwork • Petdex interpretation by brennanflentge.
+main/15-Hermes-Agent-Hermes.png  https://assets.petdex.dev/pets/hermes-agent-b7ebd6f6d271/sprite.webp
+Pi • Community pet • Panda from CoPet, which supports Pi.
+main/16-Pi-Panda.gif  https://raw.githubusercontent.com/ChanceYu/CoPet/HEAD/public/pets/panda.gif
+Google Antigravity • Community pet • Dragon from the CoPet desktop companion.
+main/17-Google-Antigravity-Azure-Dragon.gif  https://raw.githubusercontent.com/ChanceYu/CoPet/HEAD/public/pets/dragon.gif
+Kimi Code CLI • Project icon • The K mark from the Kimi CLI web app.
+main/18-Kimi-Code-CLI-Kimi.png  https://raw.githubusercontent.com/MoonshotAI/kimi-cli/HEAD/web/public/logo.png
+Qwen Code • Brand icon • Qwen family mark from Lobe Icons.
+main/19-Qwen-Code-Qwen.png  https://raw.githubusercontent.com/lobehub/lobe-icons/HEAD/packages/static-png/light/qwen-color.png
+Windsurf • Brand icon • Wave mark from Lobe Icons.
+main/20-Windsurf-Windsurf.png  https://raw.githubusercontent.com/lobehub/lobe-icons/HEAD/packages/static-png/light/windsurf.png
+extras/DeepSeek/desktop-whale.png  https://raw.githubusercontent.com/deepseek-ai/DeepSeek-Harness/HEAD/apps/desktop/resources/icon.png
+extras/DeepSeek/blue-whale.png  https://raw.githubusercontent.com/lobehub/lobe-icons/HEAD/packages/static-png/light/deepseek-color.png
+extras/brand-icons/pi.png  https://raw.githubusercontent.com/lobehub/lobe-icons/HEAD/packages/static-png/light/pi.png
+extras/brand-icons/antigravity-color.png  https://raw.githubusercontent.com/lobehub/lobe-icons/HEAD/packages/static-png/light/antigravity-color.png
+extras/brand-icons/openclaw-color.png  https://raw.githubusercontent.com/lobehub/lobe-icons/HEAD/packages/static-png/light/openclaw-color.png
+extras/Codex/Dewey.png  https://learn.chatgpt.com/images/codex/app/pets/dewey-spritesheet.webp
+extras/Codex/Fireball.png  https://learn.chatgpt.com/images/codex/app/pets/fireball-spritesheet.webp
+extras/Codex/Rocky.png  https://learn.chatgpt.com/images/codex/app/pets/rocky-spritesheet.webp
+extras/Codex/Seedy.png  https://learn.chatgpt.com/images/codex/app/pets/seedy-spritesheet.webp
+extras/Codex/Stacky.png  https://learn.chatgpt.com/images/codex/app/pets/stacky-spritesheet.webp
+extras/Codex/BSOD.png  https://learn.chatgpt.com/images/codex/app/pets/bsod-spritesheet.webp
+extras/Codex/Null Signal.png  https://learn.chatgpt.com/images/codex/app/pets/null-signal-spritesheet.webp
+extras/Claude-Code/Clawd Thinking.gif  https://raw.githubusercontent.com/rullerzhou-afk/clawd-on-desk/HEAD/assets/gif/clawd-thinking.gif
+extras/Claude-Code/Clawd Typing.gif  https://raw.githubusercontent.com/rullerzhou-afk/clawd-on-desk/HEAD/assets/gif/clawd-typing.gif
+extras/Claude-Code/Clawd Building.gif  https://raw.githubusercontent.com/rullerzhou-afk/clawd-on-desk/HEAD/assets/gif/clawd-building.gif
+extras/Claude-Code/Clawd Headphones Groove.gif  https://raw.githubusercontent.com/rullerzhou-afk/clawd-on-desk/HEAD/assets/gif/clawd-headphones-groove.gif
+extras/Claude-Code/Clawd Juggling.gif  https://raw.githubusercontent.com/rullerzhou-afk/clawd-on-desk/HEAD/assets/gif/clawd-juggling.gif
+extras/brand-icons/cursor.png  https://raw.githubusercontent.com/lobehub/lobe-icons/HEAD/packages/static-png/light/cursor.png
+extras/brand-icons/gemini-color.png  https://raw.githubusercontent.com/lobehub/lobe-icons/HEAD/packages/static-png/light/gemini-color.png
+extras/brand-icons/opencode.png  https://raw.githubusercontent.com/lobehub/lobe-icons/HEAD/packages/static-png/light/opencode.png
+extras/OpenCode/Buddy-presets.png  https://raw.githubusercontent.com/atlasmarkz/opencode-buddy/HEAD/assets/buddy-pets.png
+
+https://github.com/ChanceYu/CoPet
+https://github.com/rullerzhou-afk/clawd-on-desk
+https://github.com/lobehub/lobe-icons
+https://developers.openai.com/codex/pets
+Desk Pets local atlas references (source revision 01a06d1)
+https://github.com/ZiHao256/t3x-desk-pets/tree/01a06d1/pets
+The upstream project distinguishes its MIT-licensed code from its artwork.
+Clawd and Moffy are the publisher's non-commercial fan artwork; character ownership remains with the respective owners.
+Dafeiyu is an unofficial fan sheet shared under CC BY-NC-SA 4.0. The upstream credits the character to 溟月, the later maid adaptation to ZipZipPipe, and the chibi source sheet to the local character asset library maintained by TreapGoGo.
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+https://github.com/TreapGoGo/deepseek-whale-girl
+The supplied pack and Desk Pets images are included here for the requested local build. Individual source and character rights still apply.

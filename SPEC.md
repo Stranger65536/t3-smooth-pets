@@ -99,3 +99,9 @@ Desk Pets’ reference suite passed all 16 tests. The neighboring T3EX suite ini
 - A short native foreground comparison measured 4.3 ms p95 frame intervals with the overlay enabled and 4.6 ms with it disabled. Separately, the 30-minute Windows Chromium fixture at 60 Hz recorded 108,018 frames, a 17 ms p95 frame interval, and a 0.2 ms p95 draw submission. GitHub distribution is deferred for this local candidate.
 
 Sources: [Desk Pets reference](https://github.com/ZiHao256/t3x-desk-pets/tree/01a06d1), [T3EX extension API](https://github.com/ZiHao256/t3code-extensions/blob/main/docs/writing-extensions.en.md), [T3EX publishing guide](https://github.com/ZiHao256/t3code-extensions/blob/main/docs/publishing.en.md).
+
+### Windows local update 0.4.0
+
+- The idle playmate is opt-in. Existing profiles require an explicit toggle to show it. The native Settings page uses per-agent rows, a subagent limit, and a visual pet library, with placement controls in their own section.
+- The library has 45 delivered mascot assets and two original rigs. All 45 decoded in Chromium and passed a work-transition check. The four Desk Pets atlases play their authored actions with timed frame blending. Static source artwork uses procedural motion and the same interruptible scene transitions.
+- A disposable Windows T3EX profile installed the ZIP through Extensions and rendered one default actor and all 47 library cards. Source attribution travels with the local ZIP.

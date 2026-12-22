@@ -80,14 +80,60 @@ body:has([role="dialog"][aria-modal="true"], dialog:modal, [role="alertdialog"])
   outline: 1px solid #d58d37;
 }
 
-.smooth-pets-settings,
-.smooth-pets-settings label {
+.smooth-pets-settings {
   display: grid;
-  gap: 8px;
-  justify-items: start;
+  gap: 24px;
 }
 
-.smooth-pets-settings label {
-  grid-auto-flow: column;
+.smooth-pets-slider {
+  display: flex;
+  gap: 8px;
   align-items: center;
+}
+
+.smooth-pets-library {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 12px;
+  padding: 14px;
+}
+
+.smooth-pets-library-card {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  text-align: center;
+  font-size: 12px;
+}
+
+.smooth-pets-library-badge {
+  justify-self: end;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+
+.smooth-pets-preview {
+  display: block;
+  width: 72px;
+  height: 76px;
+  background-repeat: no-repeat;
+  background-position: left top;
+  image-rendering: pixelated;
+}
+
+.smooth-pets-preview canvas {
+  display: block;
+  width: 72px;
+  height: 66px;
+}
+
+.smooth-pets-settings-message {
+  padding: 8px 14px;
 }

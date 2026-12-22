@@ -3,7 +3,7 @@
 const { useLayoutEffect, useRef, useState } = host.React;
 const h = host.h;
 const EMPTY = Object.freeze([]);
-const PREFS = Object.freeze({ quiet: false, pinned: false, hidden: false, companion: true, scale: 1, ...AMBIENT });
+const PREFS = Object.freeze({ quiet: false, pinned: false, hidden: false, playmateEnabled: false, maxSubs: 3, scale: 1, ...AMBIENT });
 const ASSIGNMENTS = Object.freeze({});
 
 function preferencesOf(value) {
@@ -13,7 +13,8 @@ function preferencesOf(value) {
     quiet: value?.quiet === true,
     pinned: value?.pinned === true,
     hidden: value?.hidden === true,
-    companion: value?.companion !== false,
+    playmateEnabled: value?.playmateEnabled === true,
+    maxSubs: Math.round(range("maxSubs", 0, 10)),
     scale: range("scale", 0.65, 1),
     radius: range("radius", 40, 220),
     sleepAfter: range("sleepAfter", 5, 180),
@@ -38,7 +39,7 @@ function actionForChat(chat) {
 
 function seatsNear(home, layout, count, radius) {
   const seats = [];
-  const offsets = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]];
+  const offsets = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1],[-2,0],[2,0],[-2,-1],[2,-1]];
   if (!home || !layout || layout.unavailable) return seats;
   for (const [x, y] of offsets) {
     const goal = { x: home.x + x * Math.max(100, radius), y: home.y + y * 96 };
@@ -99,7 +100,7 @@ function PetScene({ chat, options, pet, home, actors, overflow, overflowWaiting,
           else {
             const canvas = node.querySelector("canvas");
             const rig = createPetPlayer(canvas, "rig", def.color);
-            next.set(id, { node, canvas, def, player: def.data ? legacyPlayer(canvas, def, rig) : rig, arrival: time });
+            next.set(id, { node, canvas, def, player: def.data || def.path ? spritePlayer(canvas, def, rig) : rig, arrival: time });
           }
         }
         actorsById = next;
@@ -186,81 +187,141 @@ function WindowPets({ chat }) {
   const options = preferencesOf(stored);
   const imported = libraryOf(host.storage.use("library", EMPTY));
   const assignments = host.storage.use("assignments", ASSIGNMENTS) ?? ASSIGNMENTS;
-  const pets = [...COMPANIONS, ...imported];
-  const pet = resolvePet(pets, assignments, chat?.providerInstanceId ?? chat?.driver ?? "default");
+  const pets = [...MASCOT_CATALOG, ...COMPANIONS, ...imported];
+  const pet = resolvePet(pets, assignments, chat?.providerInstanceId ?? chat?.driver ?? "default", chat?.driver, chat?.model);
   // Keep the first companion's original home key when upgrading a profile.
-  const homeKey = pet.id === "ember" ? "home" : `home:${pet.id}`;
-  const home = host.storage.use(homeKey, DEFAULT_HOME);
-  const { visible, overflow, waiting } = activeSubagents(chat?.subagents);
+  const inheritedHome = host.storage.use("home", DEFAULT_HOME);
+  const homeKey = pet?.id === "ember" ? "home" : `home:${pet?.id ?? "hidden"}`;
+  const home = host.storage.use(homeKey, inheritedHome);
+  const eligible = (chat?.subagents ?? []).map((child) => ({
+    ...child, pet: resolvePet(pets, assignments, child.providerInstanceId ?? child.driver ?? "default", child.driver, child.model),
+  })).filter((child) => child.pet);
+  const { visible, overflow, waiting } = activeSubagents(eligible, options.maxSubs);
   const actors = visible.map((child) => ({
     id: `child:${chat?.environmentId ?? ""}:${chat?.threadKey?.threadId ?? chat?.threadKey ?? ""}:${child.id}`,
-    pet: resolvePet(pets, assignments, child.providerInstanceId ?? child.driver ?? "default"),
+    pet: child.pet,
     action: child.status === "waiting" ? "wait" : "work",
     label: child.status === "waiting" ? "Waiting" : child.status === "pending" ? "Queued" : "Working",
   }));
-  if (options.companion && actors.length === 0) {
-    actors.push({ id: "companion", pet: pet.id === "brook" ? COMPANIONS[0] : COMPANIONS[1], action: "idle" });
+  if (options.playmateEnabled && actors.length === 0 && overflow === 0 && pet) {
+    actors.push({ id: "companion", pet: pets.find((candidate) => candidate.id === (pet.id === "desk-codex" ? "desk-clawd" : "desk-codex")), action: "idle" });
   }
-  return options.hidden ? null : h(PetScene, { chat, options, pet, home, actors, overflow, overflowWaiting: waiting, homeKey, scale: options.scale });
+  return options.hidden || !pet ? null : h(PetScene, { chat, options, pet, home, actors, overflow, overflowWaiting: waiting, homeKey, scale: options.scale });
 }
 
 function ChatPets(chat) {
   return chat.embedded ? null : h(WindowPets, { chat });
 }
 
-function PlacementSettings() {
+const PROVIDER_LABELS = {
+  codex: "Codex", claude: "Claude", agy: "Antigravity (Gemini)", cursor: "Cursor",
+  opencode: "OpenCode", fx: "fx", kiro: "Kiro", muse: "Muse Code", pi: "Pi",
+};
+
+function previewFor(pet) {
+  const src = pet.path ? host.files.url(pet.path) : pet.data;
+  if (!src) return null;
+  const columns = pet.legacy || pet.data ? 8 : pet.columns ?? 1;
+  const rows = pet.legacy || pet.data ? 11 : Math.ceil((pet.durations?.length ?? 1) / columns);
+  return h("span", { className: "smooth-pets-preview", "aria-hidden": true,
+    style: { backgroundImage: `url("${src}")`, backgroundSize: `${columns * 100}% ${rows * 100}%` } });
+}
+
+function RigPreview({ pet }) {
+  const canvas = useRef(null);
+  useLayoutEffect(() => createPetPlayer(canvas.current, "rig", pet.color).frame(0, true), [pet.color]);
+  return h("span", { className: "smooth-pets-preview", "aria-hidden": true }, h("canvas", { ref: canvas }));
+}
+
+function PlacementSettings({ ui }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [agent, setAgent] = useState("default");
+  const input = useRef(null);
   const preferences = host.storage.use("preferences", PREFS);
   const library = libraryOf(host.storage.use("library", EMPTY));
   const assignments = host.storage.use("assignments", ASSIGNMENTS) ?? ASSIGNMENTS;
-  const providers = host.chat?.last()?.providers ?? EMPTY;
+  const chat = host.chat?.last();
+  const providers = new Map(Object.entries(PROVIDER_LABELS));
+  for (const provider of chat?.providers ?? EMPTY) {
+    if (provider.instanceId) providers.set(provider.instanceId, provider.displayName ?? provider.name ?? PROVIDER_LABELS[provider.driver] ?? provider.instanceId);
+  }
+  providers.set("default", "Other agents");
   const checked = preferencesOf(preferences);
   const save = (key, value) => {
     setMessage("");
     return host.storage.set(key, value).catch(() => setMessage("Couldn’t save pet settings."));
   };
   const change = (key, value) => save("preferences", { ...preferencesOf(host.storage.get("preferences", PREFS)), [key]: value });
-  const pet = resolvePet([...COMPANIONS, ...library], assignments, agent);
+  const pets = [...MASCOT_CATALOG, ...COMPANIONS, ...library];
+  const selection = (label, value, values, onValueChange) => h(ui.Select, { value, onValueChange },
+    h(ui.SelectTrigger, { size: "sm", className: "w-full sm:w-52", "aria-label": label },
+      h(ui.SelectValue, null, values.find(([key]) => key === value)?.[1] ?? label)),
+    h(ui.SelectPopup, { align: "end", alignItemWithTrigger: false },
+      values.map(([key, name]) => h(ui.SelectItem, { key, value: key }, name))),
+  );
+  const row = (key, title, control, description) => h(ui.Row, { key, title, control, description });
+  const resetPet = resolvePet(pets, assignments, chat?.providerInstanceId ?? chat?.driver ?? "default", chat?.driver, chat?.model);
   return h("div", { className: "smooth-pets-settings" },
-    h("p", null, "Drag the pet to set its home, or focus it with Tab and use the arrow keys."),
-    ...[["hidden", "Hide pets"], ["pinned", "Pin the main pet"], ["quiet", "Quiet mode"], ["companion", "Show a playmate when no subagents are active"]].map(([key, label]) =>
-      h("label", { key }, h("input", { type: "checkbox", checked: checked[key], onChange: (e) => change(key, e.target.checked) }), label)),
-    ...[["radius", "Roaming radius (pixels)", 40, 220, 10], ["sleepAfter", "Sleep after (seconds)", 15, 180, 5], ["scale", "Size", 0.65, 1, 0.05]].map(([key, label, min, max, step]) =>
-      h("label", { key }, label, h("input", { type: "range", min, max, step, value: checked[key], onChange: (e) => change(key, Number(e.target.value)) }), h("output", null, checked[key]))),
-    h("label", null, "Agent", h("select", { value: agent, onChange: (e) => setAgent(e.target.value) },
-      h("option", { value: "default" }, "Default"), ...providers.map((provider) => h("option", { key: provider.instanceId, value: provider.instanceId }, provider.displayName ?? provider.name ?? provider.driver ?? provider.instanceId)))),
-    h("label", null, "Pet", h("select", { value: assignments[agent] ?? "ember", onChange: (e) => save("assignments", { ...host.storage.get("assignments", ASSIGNMENTS), [agent]: e.target.value }) },
-      ...[...COMPANIONS, ...library].map((item) => h("option", { key: item.id, value: item.id }, item.name)))),
-    h("button", { type: "button", onClick: () => save(pet.id === "ember" ? "home" : `home:${pet.id}`, DEFAULT_HOME) }, "Reset pet home"),
-    h("label", null, "Import legacy sprite sheet", h("input", {
-      type: "file", accept: "image/png,image/webp", disabled: busy || library.length >= 4,
-      async onChange(event) {
-        const { currentTarget: control } = event;
-        const file = control.files[0];
-        if (!file) return;
-        control.value = "";
-        setBusy(true);
-        setMessage("");
-        try {
-          const sheet = await importSheet(file, control.ownerDocument);
-          const latest = libraryOf(host.storage.get("library", EMPTY));
-          if (latest.length >= 4) throw new Error("The local library already has four imports.");
-          await host.storage.set("library", [...latest, sheet]);
-          setMessage(`Imported ${sheet.name}.`);
-        } catch (error) {
-          setMessage(error.message || "Couldn’t import the sprite sheet.");
-        } finally {
-          setBusy(false);
-        }
-      },
+    h(ui.Section, { title: "Pet for each agent" }, [...providers].map(([key, label]) => {
+      const options = [["auto", key === "default" ? "Dafeiyu (default)" : "By model name / fallback"],
+        ...pets.map((pet) => [pet.id, pet.name]), ["none", "Hide pet"]];
+      const value = options.some(([id]) => id === assignments[key]) ? assignments[key] : "auto";
+      return row(key, label, selection(label, value, options, (next) => {
+        if (next) save("assignments", { ...host.storage.get("assignments", ASSIGNMENTS), [key]: next });
+      }), key === "default" ? "Default pet for agents without a matching mascot or assignment." : undefined);
     })),
-    pet.data && h("button", { type: "button", onClick: () => save("library", libraryOf(host.storage.get("library", EMPTY)).filter((item) => item.id !== pet.id)) }, "Remove imported pet"),
-    message && h("p", { role: "status" }, message),
+    h(ui.Section, { title: "Subagents" }, row("maxSubs", "Show at most",
+      selection("Show at most", String(checked.maxSubs), Array.from({ length: 11 }, (_, i) => [String(i), String(i)]),
+        (value) => { if (value != null) change("maxSubs", Number(value)); }),
+      "Extra subagents and pets that don’t fit are counted in +N.")),
+    h(ui.Section, { title: "Pet library", headerAction: h(ui.Button, {
+      size: "xs", variant: "outline", disabled: busy || library.length >= 4, onClick: () => input.current.click(),
+    }, busy ? "Importing…" : "Add desk pet") },
+      h("input", { ref: input, hidden: true, type: "file", accept: "image/png,image/webp",
+        async onChange(event) {
+          const control = event.currentTarget;
+          const file = control.files[0];
+          if (!file) return;
+          control.value = "";
+          setBusy(true);
+          setMessage("");
+          try {
+            const sheet = await importSheet(file, control.ownerDocument);
+            const latest = libraryOf(host.storage.get("library", EMPTY));
+            if (latest.length >= 4) throw new Error("The local library already has four imports.");
+            await host.storage.set("library", [...latest, sheet]);
+            setMessage(`Imported ${sheet.name}.`);
+          } catch (error) {
+            setMessage(error.message || "Couldn’t import the sprite sheet.");
+          } finally {
+            setBusy(false);
+          }
+        },
+      }),
+      message && h("p", { role: "status", className: "smooth-pets-settings-message" }, message),
+      h("div", { className: "smooth-pets-library" }, pets.map((pet) =>
+        h("article", { key: pet.id, className: "smooth-pets-library-card" },
+          h("span", { className: "smooth-pets-library-badge" }, pet.data ? "Custom" : pet.id.startsWith("desk-") ? "Desk Pets" : pet.path ? "Mascot pack" : "Built-in"),
+          previewFor(pet) ?? h(RigPreview, { pet }),
+          h("strong", null, pet.name),
+          pet.data && h(ui.Button, { size: "xs", variant: "ghost", onClick: () =>
+            save("library", libraryOf(host.storage.get("library", EMPTY)).filter((item) => item.id !== pet.id)) }, "Remove"),
+        )))),
+    h(ui.Section, { title: "Behavior and placement" },
+      ...[["hidden", "Hide pets"], ["pinned", "Pin the main pet"], ["quiet", "Quiet mode"], ["playmateEnabled", "Show an idle playmate"]].map(([key, label]) =>
+        row(key, label, h(ui.Switch, { checked: checked[key], "aria-label": label, onCheckedChange: (value) => change(key, value) }))),
+      ...[["radius", "Roaming radius (pixels)", 40, 220, 10], ["sleepAfter", "Sleep after (seconds)", 15, 180, 5], ["scale", "Size", 0.65, 1, 0.05]].map(([key, label, min, max, step]) =>
+        row(key, label, h("label", { className: "smooth-pets-slider" },
+          h("input", { "aria-label": label, type: "range", min, max, step, value: checked[key], onChange: (e) => change(key, Number(e.target.value)) }),
+          h("output", null, checked[key])))),
+      row("home", "Pet home", h(ui.Button, { size: "xs", variant: "outline", disabled: !resetPet,
+        onClick: () => save(resetPet.id === "ember" ? "home" : `home:${resetPet.id}`, DEFAULT_HOME) }, "Reset pet home"),
+        "Drag the pet or focus it with Tab and use the arrow keys to set its home."),
+    ),
   );
 }
 
 const hasWindowSlot = host.supportsSlot?.("window.overlay");
 host.register(hasWindowSlot ? "window.overlay" : "chat.overlay", hasWindowSlot ? WindowPets : ChatPets);
 host.settings(PlacementSettings);
+
