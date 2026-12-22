@@ -374,6 +374,7 @@ function Actor({ id, extra, label, name, openMenu, greet, scale = 1 }) {
           greet(id);
         }
       } }),
+    extra && h("span", { className: "smooth-pets-tag smooth-pets-arrival-label", "aria-hidden": true }, "Task received"),
     extra && h("span", { className: "smooth-pets-tag" }, label),
   );
 }
@@ -414,6 +415,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
     let cachedGeneration;
     let seats = [];
     let buddyAnchor;
+    let handoffCue = null;
     let suppressThrough = -1;
     let resetAmbient = false;
     const suppress = () => {
@@ -465,7 +467,17 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       const blocked = current.options.quiet || menu.current || greeting.current || placement.held ||
         current.action === "wait" || current.action === "error";
       if (blocked) suppressThrough = now;
-      const cue = blocked ? null : parentCue(current.cues, now, suppressThrough);
+      let cue = blocked ? null : parentCue(current.cues, now, suppressThrough);
+      if (frozen || blocked || handoffCue?.at <= suppressThrough) handoffCue = null;
+      if (handoffCue) {
+        const stillLinked = current.actors.some((actor) => actor.event?.key === handoffCue.key);
+        const geometryChanged = placement.generation !== handoffCue.generation;
+        if (geometryChanged) suppressThrough = now;
+        if (!stillLinked || geometryChanged || now - handoffCue.at >= HANDOFF_TIME ||
+            (cue && cue.kind !== "delegate")) handoffCue = null;
+        else cue = handoffCue;
+        if (geometryChanged && cue?.kind === "delegate") cue = null;
+      }
       const forms = [current.pet.form, current.actors[0]?.pet.form];
       const result = behave(time, frozen, { status: current.action, identity: current.identity, mascot: current.pet.id,
         options: { ...current.options, home: current.home, scale: current.scale }, partner: buddy, forms, seats,
@@ -531,11 +543,26 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         ? !canTouch ? "bow" : actingSeed(cue.childId) % 2 === 1 ? "high-five" : "celebrate"
         : "celebrate";
       const mainPose = cue?.kind === "success" ? parentStage?.marker || still ? gesture : "present" : CEREMONIES[cue?.kind]?.pose;
-      const card = mainCue && !frozen && cue.kind === "delegate" && current.pet.id === "archive-codex"
-        ? taskCardBeat(now - cue.at) : null;
-      const handoff = mainCue && !frozen && cue.kind === "delegate" && !card ? handoffAccent(now - cue.at) : null;
-      render(main, card?.pose ?? (mainCue ? mainPose : result.main), partnerDirection,
-        placement.position, card ? { ...card, kind: "task-card" } : handoff ?? result.effect);
+      const handoffAge = cue?.kind === "delegate" ? now - cue.at : Infinity;
+      let handoff = null;
+      if (!frozen && childPet && partnerSeat && placement.position && handoffAge < HANDOFF_TIME) {
+        handoffCue ??= { ...cue, generation: placement.generation };
+        if (handoffCue.seat !== partnerSeat) {
+          const obstacles = [...partnerLayout.obstacles];
+          seats.forEach((seat, index) => {
+            if (index !== partnerIndex) obstacles.push({ left: seat.x + seat.body.left, right: seat.x + seat.body.right,
+              top: seat.y + seat.body.top, bottom: seat.y + seat.body.bottom });
+          });
+          handoffCue.route = handoffRoute(current.pet, childPet, placement.position, current.scale,
+            partnerSeat, partnerSize, { ...partnerLayout, obstacles });
+          handoffCue.seat = partnerSeat;
+        }
+        const { from, reveal, stationary } = handoffCue.route;
+        handoff = { reveal, stage: handoffReceiver(current.pet, childPet, handoffAge, from, partnerSeat, reveal, stationary) };
+      }
+      const sender = handoff && handoffSender(current.pet, handoffAge, handoff.reveal);
+      render(main, sender?.pose ?? (mainCue && cue.kind !== "delegate" ? mainPose : result.main),
+        partnerDirection, placement.position, sender?.effect ?? result.effect);
       current.actors.forEach((actor, index) => {
         const view = actorsById.get(actor.id);
         if (!view) return;
@@ -544,17 +571,24 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         view.node.hidden = !show;
         if (!show) return;
         const direction = Math.sign(point.x - placement.position.x) || 1;
-        const stage = ceremonyAt(actor.event, now - (actor.event?.at ?? now), direction,
+        const arrival = index === partnerIndex ? handoff?.stage : null;
+        const event = actor.event?.kind === "delegate" && !arrival ? { ...actor.event, kind: "join" } : actor.event;
+        const stage = arrival ?? ceremonyAt(event, now - (event?.at ?? now), direction,
           frozen || Boolean(menu.current) || actor.event?.at <= suppressThrough ||
           current.action === "wait" || current.action === "error");
         const goal = goodMeeting(actor) ? safeMeeting : point;
-        const shifted = { x: point.x + stage.x + (goal.x - point.x) * (stage.approach ?? 0), y: point.y };
+        const shifted = arrival ? { x: arrival.x, y: arrival.y } :
+          { x: point.x + stage.x + (goal.x - point.x) * (stage.approach ?? 0), y: point.y };
         const actorLayout = view.size === current.scale ? layout : layoutAtScale(layout, view.size);
-        const shown = shifted.x !== point.x && clearSegment(point, shifted, actorLayout) ? shifted : point;
+        const shown = arrival ? shifted : shifted.x !== point.x && clearSegment(point, shifted, actorLayout) ? shifted : point;
         const pose = actor.id === "companion" ? result.buddy : stage.marker && goodMeeting(actor) ? gesture : stage.pose ?? actor.action;
         view.node.style.transform = `translate3d(${shown.x}px,${shown.y}px,0)`;
         view.node.style.opacity = String(stage.opacity);
-        render(view, pose, actor.id === "companion" ? result.buddyFace : -direction, shown);
+        view.canvas.style.scale = arrival && arrival.scale !== 1 ? String(arrival.scale) : "";
+        view.canvas.style.clipPath = arrival?.clip ? `inset(0 ${direction > 0 ? arrival.clip : 0}% 0 ${direction < 0 ? arrival.clip : 0}%)` : "";
+        view.node.toggleAttribute("data-pet-entering", Boolean(arrival && arrival.opacity < 0.95));
+        view.node.toggleAttribute("data-pet-receiving", Boolean(arrival?.receive));
+        render(view, pose, actor.id === "companion" ? result.buddyFace : -direction, shown, arrival?.effect);
       });
       function goodMeeting(actor) {
         return safeMeeting && cue?.kind === "success" && actor.event?.key === cue.key;
@@ -779,23 +813,28 @@ function previewBeats(pet) {
   } else if (pet.form !== "hover" && pet.form !== "emblem") {
     beats.push(["hop", "Hop", 860]);
   }
-  beats.push(["delegate", "Handoff", CEREMONIES.delegate.duration]);
+  beats.push(["delegate", "Handoff", HANDOFF_TIME]);
   return beats;
 }
 
-function LibraryAudition({ pet, ui }) {
+function LibraryAudition({ pet, receiver, receiverControl, ui }) {
   const canvas = useRef(null);
+  const guest = useRef(null);
   const control = useRef(null);
   const [beat, setBeat] = useState(null);
   useLayoutEffect(() => {
     const node = canvas.current;
+    const guestNode = guest.current;
     let playback;
     let player;
+    let guestPlayer;
     const clock = connectPetClock(node.ownerDocument, (time, still) => {
-      if (!player) return;
+      if (!player || !guestPlayer) return;
       const [action, , duration] = playback?.beat ?? ["idle", "", 0];
       const age = time - (playback?.at ?? time);
-      if (!still && playback && age >= duration) {
+      const handoff = action === "delegate";
+      guestNode.hidden = !handoff;
+      if (!still && playback && age >= duration && !handoff) {
         const settle = action === "sleep" ? "sleep" : "idle";
         player.set(settle, time);
         player.frame(time, false, 1);
@@ -805,16 +844,29 @@ function LibraryAudition({ pet, ui }) {
         }
         if (action !== "sleep") return;
       }
-      const handoff = action === "delegate";
-      const card = handoff && pet.id === "archive-codex" ? taskCardBeat(still ? 800 : age) : null;
-      const pose = card?.pose ?? (handoff ? "present" : action);
+      const reveal = handoffProfile(pet)[5];
+      const sender = handoff && handoffSender(pet, still ? 800 : age, reveal);
+      const pose = sender ? (playback.finished ? "idle" : still ? "present" : sender.pose) : action;
       player.set(pose, time);
-      const accent = card ? { ...card, kind: "task-card" } :
-        handoff ? handoffAccent(age) : eventAccent(pet, pose, age);
+      const accent = sender ? sender.effect : eventAccent(pet, pose, age);
       player.frame(still ? time + ({ hop: 340, greet: 380, work: 460, walk: 390 }[action] ?? 0) : time,
         still, 1, undefined, undefined, accent);
+      if (handoff) {
+        const seat = { x: 0, y: 0 };
+        const stage = handoffReceiver(pet, receiver, age, { x: reveal ? -53 : 20, y: 0 }, seat, reveal);
+        guestNode.style.opacity = String(still ? 1 : stage.opacity);
+        guestNode.style.transform = still ? "" : `translate(${stage.x}px,${stage.y}px) scale(${stage.scale})`;
+        guestNode.style.clipPath = !still && stage.clip ? `inset(0 ${stage.clip}% 0 0)` : "";
+        guestPlayer.set(still && !playback.finished ? "present" : stage.pose ?? "idle", time);
+        guestPlayer.frame(time, still, -1, undefined, undefined, stage.effect);
+        if (!still && age >= duration) {
+          playback.finished = true;
+          clock.setStill(true);
+        }
+      }
     });
     player = renderPreview(node, pet, () => clock.redraw());
+    guestPlayer = renderPreview(guestNode, receiver, () => clock.redraw());
     control.current = (next) => {
       playback = { beat: next, at: clock.time };
       player.set("idle", clock.time);
@@ -822,16 +874,20 @@ function LibraryAudition({ pet, ui }) {
       clock.redraw();
     };
     clock.setStill(true);
-    clock.redraw();
+    if (beat === "delegate") control.current(previewBeats(pet).at(-1));
+    else clock.redraw();
     return () => { control.current = null; clock.dispose(); };
-  }, [pet]);
+  }, [pet, receiver]);
   return h(host.React.Fragment, null,
     h("span", { className: "smooth-pets-audition-art", "aria-hidden": true },
-      h("canvas", { ref: canvas, width: PET_WIDTH, height: PET_HEIGHT })),
+      h("canvas", { ref: canvas, width: PET_WIDTH, height: PET_HEIGHT }),
+      h("canvas", { ref: guest, hidden: true, className: "smooth-pets-audition-guest", width: PET_WIDTH, height: PET_HEIGHT })),
     h("div", { className: "smooth-pets-beats", role: "group", "aria-label": "Preview an animation" },
       previewBeats(pet).map((current) =>
         h(ui.Button, { key: current[0], size: "xs", variant: "outline", "aria-pressed": beat === current[0],
-          onClick: () => { setBeat(current[0]); control.current?.(current); } }, current[1]))));
+          onClick: () => { setBeat(current[0]); control.current?.(current); } }, current[1])),
+      beat === "delegate" && h("div", { className: "smooth-pets-handoff-target" },
+        h("span", null, "Preview receiver"), receiverControl)));
 }
 
 function LiveLibrary({ pets, remove, ui, onChoose, selected }) {
@@ -891,12 +947,14 @@ function LiveLibrary({ pets, remove, ui, onChoose, selected }) {
   }, [signature]);
   return h("div", { ref: library, className: "smooth-pets-library" }, pets.map((pet) =>
     h("article", { key: pet.id, className: "smooth-pets-library-card", "data-selected": pet.id === selected },
-      h("span", { className: "smooth-pets-library-badge" }, pet.data ? "Custom" : pet.id.startsWith("desk-") ? "Desk Pets" : pet.path ? "Mascot pack" : "Built-in"),
-      h("span", { className: "smooth-pets-preview", "aria-hidden": true },
-        h("canvas", { "data-library-pet": pet.id, width: PET_WIDTH, height: PET_HEIGHT })),
-      h(ui.Button, { size: "xs", variant: "ghost", className: "smooth-pets-card-name", onClick: () => onChoose(pet.id),
-        "aria-label": `Preview and assign ${pet.name}` }, pet.name),
-      pet.data && h(ui.Button, { size: "xs", variant: "ghost", onClick: () => remove(pet.id) }, "Remove"),
+      h("button", { type: "button", className: "smooth-pets-card-button", onClick: () => onChoose(pet.id),
+        "aria-label": `Preview ${pet.name}`, "aria-pressed": pet.id === selected },
+        h("span", { className: "smooth-pets-library-badge" }, pet.data ? "Custom" : pet.id.startsWith("desk-") ? "Desk Pets" : pet.path ? "Mascot pack" : "Built-in"),
+        h("span", { className: "smooth-pets-preview", "aria-hidden": true },
+          h("canvas", { "data-library-pet": pet.id, width: PET_WIDTH, height: PET_HEIGHT })),
+        h("strong", null, pet.name)),
+      pet.data && h(ui.Button, { size: "xs", variant: "ghost", className: "smooth-pets-card-remove",
+        "aria-label": `Remove ${pet.name}`, onClick: () => remove(pet.id) }, "Remove"),
     )));
 }
 
@@ -906,6 +964,7 @@ function PlacementSettings({ ui }) {
   const [audition, setAudition] = useState("");
   const [assignmentMessage, setAssignmentMessage] = useState("");
   const [destination, setDestination] = useState("default");
+  const [handoffGuest, setHandoffGuest] = useState("");
   const settings = useRef(null);
   const input = useRef(null);
   const preferences = host.storage.use("preferences", PREFS);
@@ -939,6 +998,8 @@ function PlacementSettings({ ui }) {
   const pets = sortedPets([...MASCOT_CATALOG, ...COMPANIONS, ...library]);
   const selectedPet = pets.find((pet) => pet.id === audition) ??
     resolvePet(pets, assignments, "default") ?? pets[0];
+  const receiver = pets.find((pet) => pet.id === handoffGuest) ??
+    pets.find((pet) => pet.id === (selectedPet.id === "archive-cursor" ? "archive-codex" : "archive-cursor"));
   const target = providerLabels.has(destination) || destination === "buddy" ? destination : "default";
   const destinations = [...providerLabels, ["buddy", "Idle playmate"]];
   const selection = (label, value, values, onValueChange) => h(ui.Select, { value, onValueChange },
@@ -957,6 +1018,11 @@ function PlacementSettings({ ui }) {
   };
   const section = (key, title, content) =>
     h("div", { "data-pet-section": key, tabIndex: -1, role: "group", "aria-label": title }, content);
+  function returnToCard() {
+    const card = settings.current?.querySelector('.smooth-pets-card-button[aria-pressed="true"]');
+    card?.scrollIntoView({ block: "center" });
+    card?.focus({ preventScroll: true });
+  }
   return h("div", { className: "smooth-pets-settings", ref: settings },
     h("nav", { "aria-label": "Desk pet settings sections", className: "smooth-pets-settings-jump" },
       [["agents", "Agent pets"], ["subagents", "Subagents"], ["library", "Pet library"], ["behavior", "Behavior and placement"]]
@@ -1003,8 +1069,12 @@ function PlacementSettings({ ui }) {
       }),
       h("div", { className: "smooth-pets-audition", "data-pet-section": "audition", tabIndex: -1,
         role: "group", "aria-label": `Preview ${selectedPet.name}` },
-        h("strong", { "data-pet-jump-focus": "", tabIndex: -1 }, selectedPet.name),
-        h(LibraryAudition, { key: selectedPet.id, pet: selectedPet, ui }),
+        h("div", { className: "smooth-pets-audition-heading" },
+          h("strong", { "data-pet-jump-focus": "", tabIndex: -1 }, selectedPet.name),
+          h(ui.Button, { size: "xs", variant: "outline", onClick: returnToCard }, "Back to selected pet")),
+        h(LibraryAudition, { key: selectedPet.id, pet: selectedPet, receiver, ui,
+          receiverControl: selection("Handoff receiver", receiver.id, pets.map((pet) => [pet.id, pet.name]),
+            (next) => { if (next) setHandoffGuest(next); }) }),
         h("div", { className: "smooth-pets-audition-assignment" },
           selection("Assign pet to", target, destinations, (next) => { if (next) setDestination(next); }),
           h(ui.Button, { size: "xs", variant: "outline", onClick: () => {

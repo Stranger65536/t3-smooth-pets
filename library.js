@@ -59,6 +59,31 @@ async function importSheet(file, document) {
 
 if (typeof module === "object" && module.exports) module.exports = { sheetSize };
 
+function paintQwenOpening(ctx, image, sx, sy, w, height, factor, phase) {
+  // Separate the three original lobes along the transparent gutters in the 96px source.
+  const lobes = [
+    { clip: [[0, 24], [22, 24], [28, 35], [48, 36], [53, 60], [47, 70], [42, 81], [0, 81]], dx: -5, dy: 1 },
+    { clip: [[18, 0], [96, 0], [96, 35], [28, 35], [22, 24]], dx: 1, dy: -6 },
+    { clip: [[48, 38], [96, 38], [96, 96], [42, 96], [42, 81], [47, 70], [53, 60]], dx: 5, dy: 4 },
+  ];
+  const spread = Math.sin(Math.PI * phase);
+  for (const { clip, dx, dy } of lobes) {
+    ctx.save();
+    ctx.translate(-w * factor / 2 + dx * spread, -height * factor + dy * spread);
+    ctx.beginPath();
+    for (const [index, [x, y]] of clip.entries()) {
+      const px = x / 96 * w * factor;
+      const py = y / 96 * height * factor;
+      if (index === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(image, sx, sy, w, height, 0, 0, w * factor, height * factor);
+    ctx.restore();
+  }
+}
+
 function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
   if (pet.id === "archive-cursor") return calicoPlayer(canvas, pet);
   if (typeof ICON_MORPHS !== "undefined" && Object.hasOwn(ICON_MORPHS, pet.id)) return iconMorphPlayer(canvas, pet);
@@ -142,7 +167,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
     return { row: 0, count: 1, index: 0, columns: 1, w: image.naturalWidth, h: image.naturalHeight };
   }
 
-  function paintFrame(frame, index, pose) {
+  function paintFrame(frame, index, pose, opening = 0) {
     const cell = index % frame.count;
     const w = frame.w;
     const height = frame.h;
@@ -171,7 +196,8 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
     const [row, column] = frame.angles?.[cell] ?? [frame.row + Math.floor(cell / frame.columns), cell % frame.columns];
     const sx = column * w;
     const sy = row * height;
-    celContext.drawImage(image, sx, sy, w, height, -w * factor / 2, -height * factor, w * factor, height * factor);
+    if (opening) paintQwenOpening(celContext, image, sx, sy, w, height, factor, opening);
+    else celContext.drawImage(image, sx, sy, w, height, -w * factor / 2, -height * factor, w * factor, height * factor);
     celContext.restore();
     ctx.save();
     if (dark) {
@@ -235,7 +261,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       ellipse(ctx, 60, 90, 15 + shadow * 6, 2.2 + shadow * 0.6, "#171a3235");
       ctx.globalAlpha = 1;
       if (expression && accent.amount >= 0.56) paintFrame({ ...frame, angles: [expression] }, 0, visible);
-      else paintFrame(frame, index, visible);
+      else paintFrame(frame, index, visible, !still && effect?.prop === "triad" && effect.reveal ? effect.phase : 0);
       paintSleepLetters(ctx, time, still, visible.recline, heading < 0 ? -1 : 1);
       if (!still && effect) paintTheatricalAccent(ctx, effect, heading < 0 ? -1 : 1);
       painted = true;

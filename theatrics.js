@@ -80,6 +80,10 @@ function paintParticleFan(ctx, x, y, phase, dust = false, spread = 0) {
 
 function paintTheatricalAccent(ctx, effect, face) {
   if (!effect) return;
+  if (effect.kind === "handoff") {
+    paintHandoff(ctx, effect, face);
+    return;
+  }
   ctx.save();
   if (effect.kind === "task-card") {
     paintParticleFan(ctx, 60 + face * 28, 79, effect.catchPhase);
