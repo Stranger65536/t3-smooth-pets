@@ -59,7 +59,7 @@ async function importSheet(file, document) {
 
 if (typeof module === "object" && module.exports) module.exports = { sheetSize };
 
-function spritePlayer(canvas, pet, fallback) {
+function spritePlayer(canvas, pet, fallback, onReady) {
   const document = canvas.ownerDocument;
   const image = new document.defaultView.Image();
   const ctx = canvas.getContext("2d");
@@ -76,6 +76,7 @@ function spritePlayer(canvas, pet, fallback) {
   const legacy = pet.legacy || !pet.path;
   const sheet = pet.path ? host.files.url(pet.path) : pet.data;
   delete canvas.dataset.petArt;
+  image.onload = onReady ?? null;
   if (/^data:image\/(png|webp|svg\+xml);base64,/.test(sheet ?? "")) image.src = sheet;
 
   function timedIndex(holds, elapsed, loop) {
@@ -90,8 +91,9 @@ function spritePlayer(canvas, pet, fallback) {
     const elapsed = Math.max(0, time - started);
     const frozen = still || action === "sleep";
     if (legacy) {
-      const [row, count] = LEGACY_ROWS[action] ?? LEGACY_ROWS.idle;
-      const index = frozen ? 0 : timedIndex(LEGACY_TIMING[action] ?? LEGACY_TIMING.idle, elapsed, action !== "greet" && action !== "high-five");
+      const clip = action === "hop" ? "high-five" : action;
+      const [row, count] = LEGACY_ROWS[clip] ?? LEGACY_ROWS.idle;
+      const index = frozen ? 0 : timedIndex(LEGACY_TIMING[clip] ?? LEGACY_TIMING.idle, elapsed, action !== "greet" && clip !== "high-five");
       return { row, count, index, columns: 8,
         w: image.naturalWidth / 8, h: image.naturalHeight / 11 };
     }

@@ -40,11 +40,17 @@ function roamTarget(home, here, layout, radius, direction) {
   return null;
 }
 
-function pairTargets(first, second, layout, scale) {
+const PAIR_ACTIONS = [
+  { pose: "high-five", duration: 640, gap: 32 },
+  { pose: "bow", duration: 820, gap: 41 },
+  { pose: "hop", duration: 780, gap: 45 },
+];
+
+function pairTargets(first, second, layout, halfGap) {
   const side = Math.sign(second.x - first.x) || 1;
   const middle = (first.x + second.x) / 2;
-  const a = { x: middle - 32 * scale * side, y: first.y };
-  const b = { x: middle + 32 * scale * side, y: first.y };
+  const a = { x: middle - halfGap * side, y: first.y };
+  const b = { x: middle + halfGap * side, y: first.y };
   return clearSegment(first, a, layout) && clearSegment(second, b, layout) ? { a, b, side } : null;
 }
 
@@ -53,6 +59,7 @@ function createBehavior(placement) {
   let idleSince = 0;
   let nextRoam = 0;
   let nextSocial = 0;
+  let greetUntil = 0;
   let encounter = null;
   let walk = null;
   let direction = 1;
@@ -61,27 +68,29 @@ function createBehavior(placement) {
   let homeValue;
   let homeGeneration;
   let actorIdentity;
+  let interactionRound = 0;
 
-  return function update(time, still, { status, options, partner, identity, seats = [] }) {
+  return function update(time, still, { status, options, partner, identity, seats = [], menuOpen = false }) {
     const { layout, position, held } = placement;
     if (homeGeneration !== placement.generation || homeValue !== options.home) {
       homeGeneration = placement.generation;
       homeValue = options.home;
       home = layout && !layout.unavailable && safePoint(homePoint(options.home, layout.bounds), layout.bounds, layout.obstacles);
     }
-    const suspended = held || still || options.quiet || !home || !position;
+    const suspended = held || still || options.quiet || !home || !position || menuOpen;
     if (generation !== placement.generation || identity !== actorIdentity || suspended || status !== "idle") {
       actorIdentity = identity;
       generation = placement.generation;
       idleSince = time;
       nextRoam = time + options.roamEvery * 1000;
       nextSocial = time + options.socialEvery * 1000;
+      greetUntil = 0;
       walk = null;
       encounter = null;
     }
     const pose = (main, buddy = "idle", point = partner, buddyFace = -1) => ({ main, buddy, point, face, buddyFace });
     if (suspended || status !== "idle") {
-      if (home && position && !held && (still || options.quiet) &&
+      if (home && position && !held && !menuOpen && (still || options.quiet) &&
           (home.x !== position.x || home.y !== position.y)) placement.move(home);
       return pose(status);
     }
@@ -102,7 +111,7 @@ function createBehavior(placement) {
       }
       if (time < end) {
         placement.move(targets.a);
-        return pose("high-five", "high-five", targets.b, -face);
+        return pose(encounter.pose, encounter.pose, targets.b, -face);
       }
       if (!encounter.outA) {
         encounter.outA = walkBetween(targets.a, a.from, time);
@@ -132,16 +141,19 @@ function createBehavior(placement) {
       return pose("sleep", "sleep");
     }
     if (partner && time >= nextSocial) {
-      const targets = pairTargets(position, partner, layout, options.scale);
+      const pair = PAIR_ACTIONS[interactionRound % PAIR_ACTIONS.length];
+      const targets = pairTargets(position, partner, layout, pair.gap * options.scale);
       nextSocial = time + options.socialEvery * 1000;
+      greetUntil = time + 650;
       if (targets) {
         const a = walkBetween(position, targets.a, time);
         const b = walkBetween(partner, targets.b, time);
         const contact = time + Math.max(a.duration, b.duration);
-        encounter = { targets, a, b, contact, end: contact + 640 };
+        encounter = { targets, a, b, contact, end: contact + pair.duration, pose: pair.pose };
+        interactionRound++;
       }
     }
-    if (partner && nextSocial - time > options.socialEvery * 1000 - 650) return pose("greet", "greet");
+    if (partner && time < greetUntil) return pose("greet", "greet");
     if (time >= nextRoam) {
       nextRoam = time + options.roamEvery * 1000;
       const occupied = seats.map(({ x, y }) => ({ left: x + 24, right: x + 99, top: y + 12, bottom: y + 88 }));

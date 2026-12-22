@@ -110,7 +110,7 @@ function bindPlacement(element, readHome, saveHome, onLayout) {
     const visibleControls = new Set();
     let modal = false;
     for (const node of document.querySelectorAll(CONTROLS)) {
-      if (element.contains(node)) continue;
+      if (element.contains(node) || node.closest(".smooth-pets-picker")) continue;
       const rect = node.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0 || rect.right < left || rect.left > right || rect.bottom < top || rect.top > bottom) continue;
       const style = view.getComputedStyle(node);
@@ -131,11 +131,14 @@ function bindPlacement(element, readHome, saveHome, onLayout) {
     if (point) element.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`;
   }
 
-  function refresh() {
+  function refresh(keepPosition = false) {
     layout = measure();
     generation++;
     if (drag) finish(false, layout);
-    else paint(layout.unavailable ? null : safePoint(homePoint(readHome(), layout.bounds), layout.bounds, layout.obstacles));
+    else {
+      const target = keepPosition === true && position ? position : homePoint(readHome(), layout.bounds);
+      paint(layout.unavailable ? null : safePoint(target, layout.bounds, layout.obstacles));
+    }
     onLayout?.();
   }
 
@@ -143,7 +146,7 @@ function bindPlacement(element, readHome, saveHome, onLayout) {
     if (scheduled || drag) return;
     scheduled = view.requestAnimationFrame(() => {
       scheduled = 0;
-      if (!drag) refresh();
+      if (!drag) refresh(true);
     });
   }
 
@@ -243,7 +246,8 @@ function bindPlacement(element, readHome, saveHome, onLayout) {
   }, options);
   document.addEventListener("scroll", schedule, { ...options, capture: true });
   const observer = new MutationObserver((changes) => {
-    const hasControl = (node) => node.nodeType === 1 && (node.matches(CONTROLS) || node.querySelector(CONTROLS));
+    const hasControl = (node) => node.nodeType === 1 && !node.closest(".smooth-pets-picker") &&
+      (node.matches(CONTROLS) || node.querySelector(CONTROLS));
     const affectsControls = changes.some(({ target, addedNodes, removedNodes, type }) =>
       !element.contains(target) && (type === "attributes" ? hasControl(target) :
         [...addedNodes, ...removedNodes].some(hasControl)));

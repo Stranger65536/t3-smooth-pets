@@ -105,3 +105,9 @@ Sources: [Desk Pets reference](https://github.com/ZiHao256/t3x-desk-pets/tree/01
 - The idle playmate is opt-in. Existing profiles require an explicit toggle to show it. The native Settings page uses per-agent rows, a subagent limit, and a visual pet library, with placement controls in their own section.
 - The library has 45 delivered mascot assets and two original rigs. All 45 decoded in Chromium and passed a work-transition check. The four Desk Pets atlases play their authored actions with timed frame blending. Static source artwork uses procedural motion and the same interruptible scene transitions.
 - A disposable Windows T3EX profile installed the ZIP through Extensions and rendered one default actor and all 47 library cards. Source attribution travels with the local ZIP.
+
+### Windows local update 0.4.2
+
+- The main actor stores one normalized home across mascot assignments. The displayed mascot's legacy home is carried forward once. Menu opening and dismissal leave the current position and do not request a greeting.
+- Library previews animate only in view. The context menu's Switch pet action opens a hover, scroll, and keyboard preview picker. Cancel restores the committed mascot. The buddy has its own saved assignment.
+- Paired routines alternate a high-five, a bow, and a synchronized hop. Disposable T3EX tests verified visible library animation, a working right-click without a greeting, preview cancellation, and exact position retention after confirmation.

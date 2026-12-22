@@ -6,11 +6,11 @@ Open [prototype/index.html](prototype/index.html) locally to replay the shared s
 
 Load this project as a local extension in **Settings → Extensions**. Stock T3EX displays the pet on the main chat route. The companion T3EX source change adds the window slot on T3 Code 0.1.17 and lets the pet persist in Settings and no-thread views. Use a disposable Windows profile when testing that host build. The pet follows work, wait, and error status when a main chat is active.
 
-Drag the main pet by its body to set its home. Protected controls retain their pointer input. Press Escape to cancel the drag, or focus the pet with Tab and move it with the arrow keys. Shift increases the step size, and Enter gets its attention. The extension remembers the home across reloads and remaps it when the window changes size.
+Drag the main pet by its body to set its home. Protected controls retain their pointer input. Press Escape to cancel the drag, or focus the pet with Tab and move it with the arrow keys. Shift increases the step size. The main pet keeps the same home across mascot changes and reloads, and remaps it when the window changes size.
 
 Hover over a pet for the grab cursor. Right-click it, or focus it and press Shift+F10, to switch mascots, say hi, toggle quiet mode, open Settings, or hide the pet. The main pet is the default; playmates and subagent pets are opt-in. Smooth Pets suppresses the original Desk Pets overlay while it owns this window.
 
-Extension Settings includes per-agent selection, reset, hide, pin, quiet mode, and controls for size, roaming radius, and sleep delay. It also accepts up to four legacy 1536 × 2288 PNG/WebP sheets under 2 MiB each. The built-in pair uses the rig, and imported pets play their own sprite frames.
+Extension Settings includes per-agent selection, reset, hide, pin, quiet mode, and controls for size, roaming radius, and sleep delay. It also accepts up to four legacy 1536 × 2288 PNG/WebP sheets under 2 MiB each. Visible library cards cycle through animation previews. Set the buddy mascot separately from the main pet. The pair alternates synchronized high-fives, bows, and hops.
 
 The library contains Codex, Clawd, Moffy, and Dafeiyu from Desk Pets, the 20 primary mascots in the supplied pack, its 21 extra images, and the two original rigged companions. Mascot assets use the same movement scheduler, pose blending, and interruptible state transitions. Animated sheets retain their source clips, while static sprites use procedural motion. See [mascot attribution](MASCOT-SOURCES.txt) for the original asset links and usage notes.
 

@@ -8,6 +8,37 @@ const { connectPetClock, frameIndex, frameTransition, rigPose } = require("../mo
 const { homePoint, normalizedHome, safePoint } = require("../placement.js");
 const { sheetSize } = require("../library.js");
 
+test("a mascot switch keeps the legacy location and migrates it to a shared home", () => {
+  const manifest = require("../plugin.json");
+  const source = manifest.entries.web.map((entry) => fs.readFileSync(path.join(__dirname, "..", entry), "utf8")).join("\n");
+  const stored = { assignments: { default: "desk-codex" }, "home:desk-codex": { x: 0.25, y: 0.8 }, "home:desk-clawd": { x: 0.8, y: 0.1 } };
+  const ref = { current: null };
+  const host = {
+    React: { useRef: () => ref, useState: (value) => [value, () => {}], useLayoutEffect: (effect) => effect() },
+    h: (tag, props, ...children) => ({ tag, props, children }),
+    register() {}, settings() {},
+    storage: {
+      use: (key, fallback) => stored[key] ?? fallback,
+      get: (key, fallback) => stored[key] ?? fallback,
+      set: async (key, value) => { stored[key] = value; },
+    },
+  };
+  const WindowPets = new Function("host", source + "\nreturn WindowPets;")(host);
+  const before = WindowPets({ chat: null }).children[1].props;
+  before.changePet("main", "desk-clawd");
+  const after = WindowPets({ chat: null }).children[1].props;
+  assert.equal(after.pet.id, "desk-clawd");
+  assert.deepEqual(after.home, before.home);
+  assert.deepEqual(stored["main-home"], { x: 0.25, y: 0.8 });
+  stored.preferences = { playmateEnabled: true, buddyPet: "desk-moffy" };
+  const withBuddy = WindowPets({ chat: null }).children[1].props;
+  assert.equal(withBuddy.actors[0].pet.id, "desk-moffy");
+  withBuddy.changePet("companion", "desk-codex");
+  const switchedBuddy = WindowPets({ chat: null }).children[1].props;
+  assert.equal(switchedBuddy.actors[0].pet.id, "desk-codex");
+  assert.equal(switchedBuddy.pet.id, "desk-clawd");
+});
+
 test("the shipped catalog declares all 45 assets and chooses one pet by default", () => {
   const root = path.join(__dirname, "..");
   const manifest = require("../plugin.json");
@@ -28,7 +59,7 @@ test("the shipped catalog declares all 45 assets and chooses one pet by default"
   assert.equal(resolve(catalog, { codex: "none" }, "codex"), null);
   const items = menu(catalog, "desk-clawd", true);
   assert.deepEqual(items.map((item) => item.id), ["switch", "greet", "quiet", "settings", "hide"]);
-  assert.equal(items[0].children.find((item) => item.id === "pet:desk-clawd").checked, true);
+  assert.equal(items[0].detail, "Clawd");
   assert.equal(items[2].checked, true);
 });
 
@@ -60,6 +91,31 @@ test("a pet right-click routes the actor and remains separate from the drag hand
     assert.deepEqual(observed[0], [event, id]);
     assert.equal(observed[1][1], id);
   }
+});
+
+test("the context picker previews on hover and focus, and only commits a click", () => {
+  const manifest = require("../plugin.json");
+  const source = manifest.entries.web.map((entry) => fs.readFileSync(path.join(__dirname, "..", entry), "utf8")).join("\n");
+  const host = {
+    React: { useRef: () => ({ current: null }), useLayoutEffect: () => {} },
+    h: (tag, props, ...children) => ({ tag, props, children }), register() {}, settings() {},
+  };
+  const MascotPicker = new Function("host", source + "\nreturn MascotPicker;")(host);
+  const events = [];
+  const result = MascotPicker({
+    picker: { current: "desk-codex" },
+    pets: [{ id: "desk-codex", name: "Codex" }, { id: "desk-moffy", name: "Moffy" }],
+    preview: (id) => events.push(["preview", id]),
+    choose: (id) => events.push(["choose", id]),
+    cancel: () => events.push(["cancel"]),
+  });
+  const [first, second] = result.children[0];
+  second.props.onPointerEnter();
+  first.props.onFocus();
+  result.props.onKeyDown({ key: "Escape", preventDefault() {} });
+  assert.deepEqual(events, [["preview", "desk-moffy"], ["preview", "desk-codex"], ["cancel"]]);
+  second.props.onClick();
+  assert.deepEqual(events.at(-1), ["choose", "desk-moffy"]);
 });
 const playback = new Function(
   ["motion.js", "placement.js", "behavior.js"].map((file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8")).join("\n") +
@@ -105,6 +161,35 @@ test("paired actions synchronize both poses and cancel if one actor disappears",
   assert.equal(tick(4446).main, "idle");
   input.status = "wait";
   assert.equal(tick(4462, true).main, "wait");
+});
+
+test("opening or dismissing a menu never starts an ambient greeting or moves the pet home", () => {
+  const { input, placement, tick } = behaviorFixture();
+  input.partner = { x: 360, y: 200 };
+  assert.equal(tick(0).main, "idle");
+  placement.position = { x: 265, y: 200 };
+  input.menuOpen = true;
+  assert.equal(tick(5000, true).main, "idle");
+  assert.deepEqual(placement.position, { x: 265, y: 200 });
+  input.menuOpen = false;
+  placement.generation++;
+  assert.equal(tick(5100).main, "idle");
+});
+
+test("successive encounters cycle through three synchronized routines", () => {
+  const { input, tick } = behaviorFixture();
+  input.options.roamEvery = 120;
+  input.options.sleepAfter = 180;
+  input.partner = { x: 360, y: 200 };
+  const pairs = new Set();
+  for (let time = 0; time < 14000; time += 20) {
+    const state = tick(time);
+    if (["high-five", "bow", "hop"].includes(state.main)) {
+      assert.equal(state.main, state.buddy);
+      pairs.add(state.main);
+    }
+  }
+  assert.deepEqual([...pairs], ["high-five", "bow", "hop"]);
 });
 
 test("roaming cannot cross a protected region and subagent overflow is bounded", () => {

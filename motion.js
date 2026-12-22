@@ -67,6 +67,16 @@ function rigPose(action, elapsed) {
     case "sleep": return { ...POSE, stretch: 0.87 + breath * 0.04, ears: 0.23, eyes: 1, tail: -0.32 };
     case "greet": return { ...POSE, lift: -2, paw: 0.78 + step * 0.18, tail: step * 0.28 };
     case "high-five": return { ...POSE, lift: -3, lean: 3, paw: 1.12 * Math.sin(Math.PI * clampUnit(elapsed / 640)) };
+    case "bow": {
+      const dip = Math.sin(Math.PI * clampUnit(elapsed / 820)) ** 2;
+      return { ...POSE, lean: 8 * dip, stretch: 0.42 * dip, ears: 0.34 * dip, eyes: 0.68 * dip, tail: -0.5 * dip };
+    }
+    case "hop": {
+      const phase = clampUnit(elapsed / 780);
+      const flight = Math.sin(Math.PI * clampUnit((phase - 0.18) / 0.62));
+      const squash = 0.24 * (Math.sin(Math.PI * clampUnit(phase / 0.18)) + Math.sin(Math.PI * clampUnit((phase - 0.8) / 0.2)));
+      return { ...POSE, lift: -14 * flight, stretch: squash - 0.09 * flight, ears: -0.22 * flight, paw: 0.37 * flight, tail: 0.34 * flight };
+    }
     case "error": return { ...POSE, lean: -3, stretch: 0.29, eyes: 0.6, ears: 0.2 };
     default: return { ...POSE, lift: breath * 1.2, ears: breath * 0.035, tail: breath * 0.09 };
   }
@@ -83,6 +93,8 @@ const FRAME_CLIPS = {
   sleep: [[410, 0, 0, 0.84, 0.23, 0, 0, 1, -0.32], [440, 0, 0, 0.9, 0.23, 0, 0, 1, -0.32]],
   greet: [[80, -1, 0, 0, 0, 0, 0.5], [130, -2, 0, 0, 0, 0, 0.94], [110, -2, 0, 0, 0, 0, 0.72], [150, -2, 0, 0, 0, 0, 0.96]],
   "high-five": [[90, -1, 2, 0, 0, 0, 0.3], [100, -2, 3, 0, 0, 0, 0.74], [240, -3, 3, 0, 0, 0, 1.12], [100, -2, 3, 0, 0, 0, 0.74], [110, -1, 2, 0, 0, 0, 0.3]],
+  bow: [[160], [180, 0, 8, 0.42, 0.34], [200, 0, 8, 0.42, 0.34], [280]],
+  hop: [[140, 0, 0, 0.23], [180, -12], [170, -14], [160, 0, 0, 0.23], [130]],
   error: [[500, 0, -3, 0.29, 0.2, 0, 0, 0.6]],
   settle: [[75, 1, -1, 0.18, 0.03], [80, 0, 0, 0.42, 0.09, 0, 0, 0.35], [98, 0, 0, 0.67, 0.18, 0, 0, 0.8, -0.22]],
   wake: [[76, 0, 0, 0.66, 0.13, 0, 0, 0.55, -0.23], [80, -2, 0, 0.34, -0.09, 0, 0, 0.24], [97, -2, 1, 0.12, -0.16]],
