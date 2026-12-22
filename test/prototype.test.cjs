@@ -177,7 +177,13 @@ test("the shipped catalog declares all 44 assets and chooses one pet by default"
   for (const file of manifest.assets) assert.ok(fs.statSync(path.join(root, file)).size > 0);
   assert.equal(prefs({ companion: true }).playmateEnabled, false);
   assert.equal(prefs({ playmateEnabled: true }).playmateEnabled, true);
-  assert.equal(prefs({ maxSubs: 3 }).visibleSubagents, 0);
+  const defaults = prefs({});
+  assert.equal(defaults.visibleSubagents, 5);
+  assert.equal(defaults.sleepAfter, 15);
+  assert.equal(defaults.scale, 1);
+  assert.equal(prefs({ maxSubs: 3 }).visibleSubagents, 5);
+  assert.equal(prefs({ visibleSubagents: 0 }).visibleSubagents, 0);
+  assert.equal(prefs({ sleepAfter: 48 }).sleepAfter, 48);
   assert.equal(prefs({ visibleSubagents: 3 }).visibleSubagents, 3);
   assert.equal(resolve(catalog, {}, "codex").name, "Codex");
   assert.equal(resolve(catalog, {}, "default").name, "Dafeiyu");

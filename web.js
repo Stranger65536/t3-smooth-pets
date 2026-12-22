@@ -3,7 +3,7 @@
 const { useLayoutEffect, useRef, useState } = host.React;
 const h = host.h;
 const EMPTY = Object.freeze([]);
-const PREFS = Object.freeze({ quiet: false, pinned: false, hidden: false, playmateEnabled: false, buddyPet: "", visibleSubagents: 0, scale: 1, subagentScale: 0.8, ...AMBIENT });
+const PREFS = Object.freeze({ quiet: false, pinned: false, hidden: false, playmateEnabled: false, buddyPet: "", visibleSubagents: 5, scale: 1, subagentScale: 0.8, ...AMBIENT });
 const ASSIGNMENTS = Object.freeze({});
 const MAIN_HOME_KEY = "main-home";
 

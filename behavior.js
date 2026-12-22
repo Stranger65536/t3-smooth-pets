@@ -1,6 +1,6 @@
 "use strict";
 
-const AMBIENT = Object.freeze({ roamEvery: 9, sleepAfter: 48, radius: 120, socialEvery: 24 });
+const AMBIENT = Object.freeze({ roamEvery: 9, sleepAfter: 15, radius: 120, socialEvery: 24 });
 const COMPANIONS = Object.freeze([
   { id: "ember", name: "Ember", color: "orange" },
   { id: "brook", name: "Brook", color: "blue" },
