@@ -5,4 +5,8 @@
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+/.beads/issues.jsonl
+
+# Build output and local IDE settings
 /dist/
+/.idea/

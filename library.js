@@ -60,8 +60,6 @@ async function importSheet(file, document) {
 if (typeof module === "object" && module.exports) module.exports = { sheetSize };
 
 function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
-  const illustrated = createIllustratedHero(canvas, pet);
-  if (illustrated) return illustrated;
   const document = canvas.ownerDocument;
   const image = fixtureImage ?? new document.defaultView.Image();
   const ctx = canvas.getContext("2d");
@@ -110,7 +108,11 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
         return { ...size, angles: [directional.rest], index: 0, count: 1 };
       }
       if (directional && !still && rear > 0.02 && ["walk", "turn", "arrive", "retreat", "idle"].includes(action)) {
-        return { ...size, angles: [directional.turn.at(-1), ...HERO_REAR_CELS], index: rear * 2, count: 3 };
+        const angles = [...directional.turn, ...HERO_REAR_CELS];
+        // Walk through the recorded profiles before the rear paintings.
+        // Near-horizontal travel stays in the front half of the turntable.
+        const index = (directional.turn.length - 1) * (0.55 + Math.abs(heading) * 0.45);
+        return { ...size, angles, index: index + (angles.length - 1 - index) * rear, count: angles.length };
       }
       if (directional && !still && Math.abs(heading) < 0.96 && ["walk", "idle", "turn", "retreat"].includes(action)) {
         return { ...size, angles: directional.turn, index: Math.abs(heading) * (directional.turn.length - 1),
@@ -137,7 +139,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
     celContext.setTransform(drawScale, 0, 0, drawScale, 0, 0);
     celContext.clearRect(0, 0, PET_WIDTH, PET_HEIGHT);
     celContext.save();
-    celContext.imageSmoothingEnabled = !legacy;
+    celContext.imageSmoothingEnabled = !legacy || Boolean(directional);
     celContext.translate(60 + pose.lean * 0.7, 89 + pose.lift + pose.stretch * 1.8);
     celContext.rotate((pose.tail + pose.stride * 0.13 + pose.paw * 0.14) * profile.bank);
     const side = mirror && heading < 0 ? -1 : 1;
