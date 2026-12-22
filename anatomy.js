@@ -24,13 +24,6 @@ const MASCOT_ANATOMY = {
     ["hindBoot", 64, 80, "M59 82L69 81L73 94H56Z"],
     ["tail", 68, 74, "M68 70L72 56L76 51H89L90 76L78 85L68 81Z"],
   ] },
-  "archive-kimi": { draw: drawKimi, feet: 19, readable: true },
-  "archive-qwen": { draw: drawQwen, hover: true, readable: true },
-  "archive-windsurf": { draw: drawWindsurf, hover: true, readable: true },
-  "extra-brand-icons-antigravity-color": { hover: true, parts: [
-    ["leftRibbon", 30, 46, "M0 62L24 42L35 49L29 96H0Z"],
-    ["rightRibbon", 65, 46, "M65 42L96 61V96H70L61 52Z"],
-  ] },
   "extra-codex-dewey": { feet: 15, parts: [
     ["leftBoot", 32, 79, "M20 77H43V96H20Z"], ["rightBoot", 63, 79, "M52 77H77V96H52Z"],
     ["leftMitten", 20, 63, "M0 56H22V77H0Z"], ["rightMitten", 76, 63, "M74 57H96V78H74Z"],
@@ -84,74 +77,23 @@ function inkLink(ctx, a, b, width, fill, rim) {
   ctx.stroke();
 }
 
-function drawKimi(ctx, m) {
-  const white = "#f9f2e8";
-  const ink = "#332d46";
-  const left = [-10 + m.left.x * 0.65, -m.rest + m.left.y];
-  const right = [14 + m.right.x * 0.65, -m.rest + m.right.y];
-  const junction = [-9, -27 + m.rest * 15];
-  inkLink(ctx, [-10 - m.rest * 16, -49 + m.rest * 27], junction, 6.5, white, ink);
-  inkLink(ctx, junction, [-10, left[1] - 11], 6.5, white, ink);
-  inkLink(ctx, [-10, left[1] - 11], left, 6.5, white, ink);
-  inkLink(ctx, junction, [2, -33 + m.rest * 14], 6.1, white, ink);
-  inkLink(ctx, [2, -33 + m.rest * 14], [15 + m.signal * 4, -46 + m.rest * 25], 6.1, white, ink);
-  inkLink(ctx, junction, [4 + m.right.x * 0.25, -13 + m.rest * 4 + m.right.y * 0.6], 6.5, white, ink);
-  inkLink(ctx, [4 + m.right.x * 0.25, -13 + m.rest * 4 + m.right.y * 0.6], right, 6.2, white, ink);
-  ellipse(ctx, 22 + m.signal * 3 + m.gaze, -49 + 31 * m.rest, 5.5, 4.1 - 2.8 * m.rest, "#468fff");
-}
-
-function drawQwen(ctx, m) {
-  const colors = ["#6da0ff", "#4289ee", "#536fea"];
-  for (let i = 0; i < 3; i++) {
-    ctx.save();
-    ctx.translate(0, -31 + m.rest * 15);
-    ctx.rotate(i * Math.PI * 2 / 3 + m.wave * 0.12 * (i + 1));
-    ctx.scale(1, 1 - m.rest * 0.23);
-    inkLink(ctx, [-2, -5], [8, -21 - 3 * m.signal * (i === 0)], 10, colors[i], "#232866");
-    inkLink(ctx, [8, -21 - 3 * m.signal * (i === 0)], [26, -20], 10, colors[i], "#232866");
-    ctx.restore();
-  }
-}
-
-function drawWindsurf(ctx, m) {
-  const points = Array.from({ length: 7 }, (_, i) => [
-    (i - 3) * 8,
-    -21 + (i % 2 ? 10 : -7) * (1 - m.rest * 0.68) + Math.sin(m.phase - i * 0.74) * m.wave * 4,
-  ]);
-  ctx.beginPath();
-  ctx.moveTo(...points[0]);
-  for (let i = 1; i < points.length - 1; i++) {
-    const a = points[i], b = points[i + 1];
-    ctx.quadraticCurveTo(...a, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
-  }
-  ctx.lineTo(...points.at(-1));
-  ctx.lineCap = "round";
-  ctx.strokeStyle = "#849bc0";
-  ctx.lineWidth = 10;
-  ctx.stroke();
-  ctx.strokeStyle = "#151828";
-  ctx.lineWidth = 8;
-  ctx.stroke();
-}
-
 function anatomyPlayer(canvas, pet, fallback, onReady, fixtureImage) {
   const design = MASCOT_ANATOMY[pet.id];
   const view = canvas.ownerDocument.defaultView;
   const ctx = canvas.getContext("2d");
-  const act = makeActing(pet.id, motionProfile(pet));
   const parts = (design.parts ?? []).map(([name, x, y, contour]) => ({ name, x, y, outline: new view.Path2D(contour) }));
   const body = new view.Path2D();
   body.rect(0, 0, 96, 96);
   for (const part of parts) body.addPath(part.outline);
-  const image = design.draw ? null : fixtureImage ?? new view.Image();
-  if (image && !fixtureImage) {
+  const image = fixtureImage ?? new view.Image();
+  if (!fixtureImage) {
     image.onload = onReady ?? null;
     const source = host.files.url(pet.path);
     if (/^data:image\/(png|webp|svg\+xml);base64,/.test(source ?? "")) image.src = source;
   }
   let action = "idle";
   let start = 0;
-  let state = Array(9).fill(0);
+  let state = Array(8).fill(0);
   let previous = state;
   return {
     set(next, time) {
@@ -161,7 +103,7 @@ function anatomyPlayer(canvas, pet, fallback, onReady, fixtureImage) {
       start = time;
     },
     frame(time, still, facing = 1, distance, away, effect) {
-      if (image && !image.naturalWidth) {
+      if (!image.naturalWidth) {
         if (image.complete) { fallback.set(action, start); fallback.frame(time, still, facing, distance, away, effect); }
         return;
       }
@@ -173,68 +115,62 @@ function anatomyPlayer(canvas, pet, fallback, onReady, fixtureImage) {
       const phase = walking ? d / stride * 2 * Math.PI : age / 170;
       const [left, right] = [0, 0.5].map((offset) => walking && design.feet
         ? anatomyStep(d, stride, offset) : { x: 0, y: 0 });
-      const accent = act(action, time, still);
       const pose = rigPose(action, age);
       const rest = action === "sleep" ? 1 : 0;
       const bob = still ? 0 : Math.sin(phase) * (design.hover ? -2.2 : 0.7);
       const hop = !still && ["hop", "celebrate"].includes(action) ? pose.lift * (design.hover ? 0.30 : 0.39) : 0;
       const signal = rest ? 0 : pose.paw ?? 0;
-      const target = [left.x, left.y, right.x, right.y, rest, bob + hop, signal, accent.gaze, still ? 0 : Math.sin(phase - 0.7)];
+      const target = [left.x, left.y, right.x, right.y, rest, bob + hop, signal, still ? 0 : Math.sin(phase - 0.7)];
       const mix = still ? 1 : easeOut(elapsed / (rest || previous[4] > 0.05 ? 540 : 165));
       state = target.map((value, i) => previous[i] + (value - previous[i]) * mix);
-      const [lx, ly, rx, ry, curl, lift, gesture, gaze, wave] = state;
+      const [lx, ly, rx, ry, curl, lift, gesture, wave] = state;
       canvas.dataset.petArt = pet.id;
       ctx.clearRect(0, 0, PET_WIDTH, PET_HEIGHT);
       ellipse(ctx, 60, 90, 17 + curl * 4 + lift * 0.18, 2.5, "#14152b35");
       ctx.save();
       ctx.translate(60, 87 + lift + (design.hover ? -5 + 5 * curl : 0));
       ctx.scale(design.readable ? 1 : facing < 0 ? -1 : 1, 1);
-      if (design.draw) {
-        design.draw(ctx, { left: { x: lx, y: ly }, right: { x: rx, y: ry }, phase, rest: curl,
-          signal: gesture, gaze, wave });
-      } else {
-        if (design.recline) {
-          ctx.translate(0, -20 * curl);
-          ctx.rotate(-design.recline * curl);
-          ctx.translate(0, 34 * curl);
-        }
-        ctx.scale(0.82 + curl * 0.055, 0.82 - curl * 0.21);
-        ctx.translate(-48, -96 + (design.recline ? 0 : curl * 5));
-        const drawImage = () => ctx.drawImage(image, 0, 0, 96, 96, 0, 0, 96, 96);
-        if (design.treads) {
-          for (const [mount, x, y] of [[31, lx, ly], [65, rx, ry]]) {
-            const toe = [mount + x, 91 + y - curl * 13];
-            inkLink(ctx, [mount, 74], toe, 5, "#32bc78", "#283f42");
-            inkLink(ctx, [toe[0] - 3, toe[1]], [toe[0] + 3, toe[1]], 5, "#2ae493", "#283f42");
-          }
-        }
-        for (const part of parts) {
-          const leftSide = part.name.startsWith("left");
-          const step = leftSide ? lx : rx, rise = leftSide ? ly : ry;
-          const boot = part.name.endsWith("Boot"), mitten = part.name.endsWith("Mitten");
-          const expressive = ["flame", "sprout", "tail", "cloak"].includes(part.name);
-          ctx.save();
-          ctx.translate(part.x, part.y);
-          if (boot) {
-            const length = Math.max(9, 93 - part.y);
-            const reach = Math.max(4, length + rise - (design.hover ? 0 : lift) - curl * length * 0.3);
-            ctx.rotate(-Math.atan2(step, reach) + curl * (leftSide ? -0.34 : 0.34) + (design.hover ? wave * 0.13 : 0));
-            ctx.scale(1, Math.hypot(step, reach) / length);
-          } else if (mitten) {
-            ctx.rotate(step * 0.035 - (leftSide ? 0.19 : 0.84) * gesture);
-          } else if (part.name === "flame") {
-            ctx.transform(1, 0, wave * 0.27 - (walking ? 0.31 : 0), 0.96 + wave * 0.13 - curl * 0.32, 0, 0);
-          } else {
-            ctx.rotate(wave * (expressive ? 0.17 : 0.065) + curl * 0.15);
-          }
-          ctx.translate(-part.x, -part.y);
-          ctx.clip(part.outline);
-          drawImage();
-          ctx.restore();
-        }
-        ctx.clip(body, "evenodd");
-        drawImage();
+      if (design.recline) {
+        ctx.translate(0, -20 * curl);
+        ctx.rotate(-design.recline * curl);
+        ctx.translate(0, 34 * curl);
       }
+      ctx.scale(0.82 + curl * 0.055, 0.82 - curl * 0.21);
+      ctx.translate(-48, -96 + (design.recline ? 0 : curl * 5));
+      const drawImage = () => ctx.drawImage(image, 0, 0, 96, 96, 0, 0, 96, 96);
+      if (design.treads) {
+        for (const [mount, x, y] of [[31, lx, ly], [65, rx, ry]]) {
+          const toe = [mount + x, 91 + y - curl * 13];
+          inkLink(ctx, [mount, 74], toe, 5, "#32bc78", "#283f42");
+          inkLink(ctx, [toe[0] - 3, toe[1]], [toe[0] + 3, toe[1]], 5, "#2ae493", "#283f42");
+        }
+      }
+      for (const part of parts) {
+        const leftSide = part.name.startsWith("left");
+        const step = leftSide ? lx : rx, rise = leftSide ? ly : ry;
+        const boot = part.name.endsWith("Boot"), mitten = part.name.endsWith("Mitten");
+        const expressive = ["flame", "sprout", "tail", "cloak"].includes(part.name);
+        ctx.save();
+        ctx.translate(part.x, part.y);
+        if (boot) {
+          const length = Math.max(9, 93 - part.y);
+          const reach = Math.max(4, length + rise - (design.hover ? 0 : lift) - curl * length * 0.3);
+          ctx.rotate(-Math.atan2(step, reach) + curl * (leftSide ? -0.34 : 0.34) + (design.hover ? wave * 0.13 : 0));
+          ctx.scale(1, Math.hypot(step, reach) / length);
+        } else if (mitten) {
+          ctx.rotate(step * 0.035 - (leftSide ? 0.19 : 0.84) * gesture);
+        } else if (part.name === "flame") {
+          ctx.transform(1, 0, wave * 0.27 - (walking ? 0.31 : 0), 0.96 + wave * 0.13 - curl * 0.32, 0, 0);
+        } else {
+          ctx.rotate(wave * (expressive ? 0.17 : 0.065) + curl * 0.15);
+        }
+        ctx.translate(-part.x, -part.y);
+        ctx.clip(part.outline);
+        drawImage();
+        ctx.restore();
+      }
+      ctx.clip(body, "evenodd");
+      drawImage();
       ctx.restore();
       paintSleepLetters(ctx, time, still, curl, -facing);
       if (!still && effect) paintTheatricalAccent(ctx, effect, facing);

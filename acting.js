@@ -13,14 +13,11 @@ const FORM_MOTION = Object.freeze({
 // eight hold the new back views, in rear-quarter then rear order here.
 const HERO_REAR_CELS = [[8, 7], [8, 6]];
 const HERO_DIRECTIONS = Object.freeze({
-  "desk-codex": { turn: [[0, 0], [9, 5], [9, 3], [1, 2]], rest: [8, 4], bias: 0.25 },
   "desk-clawd": { turn: [[0, 0], [9, 0], [9, 3], [1, 2]], rest: [8, 1], bias: 0.35 },
   "desk-moffy": { turn: [[0, 0], [9, 6], [9, 4], [1, 2]], rest: [8, 2], bias: 0.4 },
   "desk-dafeiyu": { turn: [[0, 0], [9, 7], [9, 4], [1, 2]], rest: [8, 2], bias: 0.6 },
 });
 const HERO_ACTING = Object.freeze({
-  "desk-codex": { idle: [[9, 0], [10, 1], [0, 1], [0, 3], [8, 0]],
-    wait: [[6, 4], [6, 2], null, [6, 5], [6, 1]] },
   "desk-clawd": { idle: [[10, 2], [9, 4], [3, 1], [6, 1], [0, 3]],
     work: [[7, 4], [7, 2], [7, 3], [7, 1], [6, 1]], wait: [[6, 2], [6, 3], null, [6, 5], [8, 5]] },
   "desk-moffy": { idle: [[10, 2], [9, 4], [0, 3], [10, 4], [0, 5]],
@@ -72,7 +69,6 @@ const MASCOT_PHYSICS = Object.freeze({
   "extra-brand-icons-cursor": ["roll", 24, 2.1, 0.66, 0.21],
   "extra-brand-icons-gemini-color": ["bound", 27, 8.2, 0.58, 0.49],
   "extra-brand-icons-opencode": ["servo", 20, 2.1, 0.78, 0.21],
-  "desk-codex": ["servo", 21, 2.4, 1.38, 0.42],
   "desk-clawd": ["scuttle", 14, 1.5, 0.38, 0.49],
   "desk-moffy": ["bound", 26, 7.4, 1.29, 0.43],
   "desk-dafeiyu": ["stride", 18, 1.9, 1.38, 0.40],

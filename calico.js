@@ -18,8 +18,8 @@ function calicoPath(ctx, path, color, outline = true) {
 
 function calicoInk(Path) {
   return Object.fromEntries(Object.entries({
-    body: "M-22,2 C-23,-8 -16,-17 -4,-19 C10,-24 23,-18 24,-8 C27,2 20,9 10,10 L-9,10 C-17,10 -22,7 -22,2Z",
-    back: "M-22,2 C-23,-8 -16,-17 -4,-19 C2,-21 6,-21 11,-20 C10,-12 2,-8 6,-2 C8,2 2,5 -3,4 C-10,2 -15,6 -22,2Z",
+    body: "M-25,0 C-26,-8 -23,-14 -16,-17 C-7,-21 4,-15 13,-17 C20,-18 24,-14 25,-7 C25,-1 22,5 17,7 C8,9 0,5 -7,7 C-16,11 -23,8 -25,0Z",
+    back: "M-25,0 C-26,-8 -23,-14 -16,-17 C-12,-19 -7,-19 -3,-18 C0,-14 -7,-11 -7,-6 C-7,-1 -13,2 -17,1 C-21,0 -21,2 -23,4Z",
     tail: "M0,4 C-6,2 -14,1 -21,-5 C-26,-10 -28,-20 -23,-24 C-19,-27 -15,-24 -15,-19 C-15,-13 -12,-10 -6,-8 C-2,-7 2,-5 4,-2Z",
     tip: "M-23,-23 C-21,-25 -17,-25 -16,-21 C-15,-19 -16,-16 -14,-13 C-17,-10 -21,-11 -24,-13 C-26,-17 -25,-21 -23,-23Z",
     mask: "M-20,-6 C-22,-16 -21,-28 -17,-29 C-13,-29 -8,-24 -4,-22 C3,-24 8,-23 12,-21 C16,-25 22,-27 24,-24 C26,-22 26,-13 25,-7 C29,-2 28,6 23,11 C17,17 3,18 -6,16 C-17,15 -23,9 -23,3 C-23,0 -22,-4 -20,-6Z",
@@ -27,7 +27,7 @@ function calicoInk(Path) {
     ears: "M-18,-23 Q-15,-23 -10,-17 L-18,-12Z M17,-18 Q21,-23 23,-22 L23,-11Z",
     nape: "M-20,-7 C-22,-16 -21,-28 -17,-29 C-13,-29 -8,-24 -4,-22 C3,-24 8,-23 12,-21 C16,-25 22,-27 24,-24 C26,-22 26,-13 25,-7 C29,-2 28,6 23,11 C16,16 4,17 -6,15 C-18,14 -25,7 -22,0Z",
     napePatch: "M-19,-20 C-14,-22 -10,-18 -6,-19 Q3,-22 10,-16 C11,-11 6,-10 5,-6 C5,2 -7,0 -12,6 C-17,6 -22,1 -21,-4Z",
-    paw: "M-5,-7 C-5,-11 3,-11 4,-7 L5,1 C8,3 6,6 3,6 L-4,6 C-8,6 -8,3 -6,0Z",
+    paw: "M-5,-4 C-4,-7 2,-7 4,-4 L7,0 C9,3 6,5 2,5 L-4,5 C-8,5 -8,2 -6,0Z",
     curl: "M-24,2 C-17,8 -6,9 4,6 C11,4 18,-2 24,1 C29,4 25,9 20,11 C8,16 -9,16 -21,12 C-27,10 -29,5 -24,2Z",
     curlTip: "M-25,4 C-22,2 -20,7 -14,9 Q-17,11 -17,13 C-23,12 -27,9 -25,4Z",
   }).map(([name, drawing]) => [name, new Path(drawing)]));
@@ -35,7 +35,7 @@ function calicoInk(Path) {
 
 function calicoStep(distance, leg) {
   const stride = 22;
-  const phase = ((distance / stride + [0, 0.5, 0.25, 0.75][leg]) % 1 + 1) % 1;
+  const phase = ((distance / stride + [0, 0.5, 0.75, 0.25][leg]) % 1 + 1) % 1;
   const ground = 0.64;
   if (phase < ground) return { x: (ground / 2 - phase) * stride, y: 0 };
   const t = (phase - ground) / (1 - ground);
@@ -72,6 +72,30 @@ function animalLeg(ctx, mount, joint, ankle, color, width) {
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
   ctx.stroke();
+}
+
+// A cat's elbow trails its shoulder while the stifle leads its hip. The
+// silhouette tapers across each joint toward the weight-bearing toes.
+function calicoLimb(ctx, root, joint, wrist, coat, flex) {
+  const normal = (a, b) => {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [(b[1] - a[1]) / length, (a[0] - b[0]) / length];
+  };
+  const shoulderNormal = normal(root, joint);
+  const toeNormal = normal(joint, wrist);
+  const offset = (point, vector, width) => point.map((value, i) => value + vector[i] * width);
+  ctx.beginPath();
+  ctx.moveTo(...offset(root, shoulderNormal, flex));
+  ctx.quadraticCurveTo(...offset(joint, shoulderNormal, flex * 0.75), ...offset(wrist, toeNormal, 1.65));
+  ctx.quadraticCurveTo(...offset(wrist, toeNormal, -0.1), ...offset(wrist, toeNormal, -1.6));
+  ctx.quadraticCurveTo(...offset(joint, shoulderNormal, -flex * 0.66), ...offset(root, shoulderNormal, -flex));
+  // Canvas closes the filled cutout implicitly. Keep its hip edge unstroked
+  // so it merges with the coat instead of looking like a plate bolted to it.
+  ctx.fillStyle = coat;
+  ctx.strokeStyle = CALICO_INK;
+  ctx.lineWidth = 1.05;
+  ctx.stroke();
+  ctx.fill();
 }
 
 function calicoPlayer(canvas, pet) {
@@ -121,8 +145,8 @@ function calicoPlayer(canvas, pet) {
         const airborne = clampUnit(-rise / 18);
         const extendFore = easeOut((age - 356) / 140);
         return {
-          x: airborne * (fore ? 3 + extendFore * 5 : -7),
-          y: airborne * (fore ? -7 + extendFore * 5 : -9) -
+          x: airborne * (fore ? 8 + extendFore * 5 : -5),
+          y: airborne * (fore ? -3 + extendFore * 6 : -5) -
             (fore ? 0 : 3 * Math.sin(Math.PI * clampUnit((age - 498) / 145))),
         };
       });
@@ -134,13 +158,14 @@ function calicoPlayer(canvas, pet) {
       const [lift, extend, squash, curl, eyes, paw, tail, gaze, ...plants] = shown;
       const side = turn < 0 ? -1 : 1;
       const profile = (1 - Math.abs(turn)) * (1 - curl);
+      const shoulder = travel && !jump ? Math.sin(gait * Math.PI / 11) * 1.0 : 0;
       ctx.clearRect(0, 0, PET_WIDTH, PET_HEIGHT);
       ellipse(ctx, 60, 90, 27 + curl * 6 + lift * 0.24, 3, "#171a323d");
       ctx.save();
       ctx.translate(60, 83);
       ctx.scale(side, 1);
       ctx.save();
-      ctx.translate(-19 + 17 * profile - curl * 3, -13 + curl * 16 + lift);
+      ctx.translate(-22 + 17 * profile - curl * 3, -14 + curl * 16 + lift - shoulder * 0.6);
       ctx.rotate(tail + curl * 0.7);
       ctx.scale(1 - profile * 0.42, 1);
       ctx.globalAlpha = (1 - curl) * (1 - profile * 0.62);
@@ -150,23 +175,23 @@ function calicoPlayer(canvas, pet) {
       function foot(i) {
         const fore = i >= 2;
         const far = i % 2 === 0;
-        const rootX = (fore ? 11 : -18) + (far ? -2 : 3) + extend * 0.15;
-        const rootY = -11 + lift + curl * 5 + squash * 2 - (far ? 3 : 0);
+        const rootX = (fore ? 15 : -16) + (far ? -3 : 2) + extend * 0.15;
+        const rootY = -13 + lift + curl * 5 + squash * 2 - (far ? 3 : 0) + (fore ? shoulder : -shoulder);
         const gesture = fore && !far ? paw : 0;
-        const footX = (fore ? 16 : -15) + (far ? -5 : 5) + plants[i * 2] +
+        const footX = (fore ? 15 : -16) + (far ? -4 : 3) + plants[i * 2] +
           extend * (fore ? 0.43 : -0.28) + gesture * 4 + curl * (fore ? -9 : 11);
         const footY = (far ? -4 : 0) + plants[i * 2 + 1] + (travel && !jump ? 0 : lift) -
           11 * gesture - 7 * curl;
         const joint = [
-          (rootX + footX) * 0.5 + (fore ? -4 - gesture * 3 : 7) * (1 + curl * 0.2),
-          rootY + (footY - rootY) * (fore ? 0.54 : 0.4),
+          (rootX + footX) * 0.5 + (fore ? -3 - gesture * 3 : 7) * (1 + curl * 0.2),
+          rootY + (footY - rootY) * (fore ? 0.58 : 0.41),
         ];
         const color = far ? "#c9916c" : CALICO_CREAM;
         ctx.save();
-        animalLeg(ctx, [rootX, rootY], joint, [footX, footY - 2], color, fore ? 4.5 : 5.8);
+        calicoLimb(ctx, [rootX, rootY], joint, [footX, footY - 1], color, fore ? 3.8 : 5.5);
         ctx.translate(footX, footY);
         ctx.rotate(gesture * -0.54 + curl * 0.38 + Math.min(0, plants[i * 2 + 1]) * 0.045);
-        ctx.scale(0.71, 0.62);
+        ctx.scale(0.68, 0.56);
         calicoPath(ctx, art.paw, color);
         ctx.restore();
       }
@@ -174,6 +199,7 @@ function calicoPlayer(canvas, pet) {
       foot(2);
       ctx.save();
       ctx.translate(-6 + extend * 0.08, -8 + lift + curl * 3);
+      ctx.rotate(shoulder * 0.055);
       ctx.scale(1 + curl * 0.13 + extend * 0.025, 1 - curl * 0.34 - squash * 0.33 + curl * breath * 0.034);
       calicoPath(ctx, art.body, CALICO_CREAM);
       calicoPath(ctx, art.back, CALICO_GINGER, false);
@@ -184,7 +210,7 @@ function calicoPlayer(canvas, pet) {
       ctx.translate(11 + extend * 0.45 + gaze * 1.35 + curl * 6 - profile * 8 - rear * 12,
         -27 + lift + squash * 9 + curl * 18 + accent.lift * 0.35);
       ctx.rotate(-extend * 0.012 + gaze * 0.045 + curl * 0.57);
-      ctx.scale(0.88 - profile * 0.07 - rear * 0.06, 0.88 - curl * 0.22);
+      ctx.scale(0.82 - profile * 0.025 - rear * 0.06, 0.82 - curl * 0.22);
       calicoPath(ctx, art.mask, CALICO_CREAM);
       calicoPath(ctx, art.crown, CALICO_GINGER, false);
       calicoPath(ctx, art.ears, CALICO_RUST, false);
@@ -199,6 +225,13 @@ function calicoPlayer(canvas, pet) {
       ctx.lineWidth = 0.85;
       ctx.beginPath();
       ctx.moveTo(-1, 8); ctx.quadraticCurveTo(1, 10, 3, 7.5); ctx.quadraticCurveTo(5, 10, 7, 8);
+      ctx.stroke();
+      ctx.strokeStyle = "#865c48";
+      ctx.beginPath();
+      ctx.moveTo(-17, 6); ctx.lineTo(-24, 4);
+      ctx.moveTo(-17, 8); ctx.lineTo(-24, 9);
+      ctx.moveTo(20, 5); ctx.lineTo(27, 3);
+      ctx.moveTo(20, 8); ctx.lineTo(27, 9);
       ctx.stroke();
       if (nape > 0) {
         ctx.globalAlpha = nape;

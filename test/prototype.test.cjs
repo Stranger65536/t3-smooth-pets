@@ -158,25 +158,25 @@ test("a mascot switch keeps the legacy location and migrates it to a shared home
   stored.preferences = { playmateEnabled: true, buddyPet: "desk-moffy" };
   const withBuddy = WindowPets({ chat: null }).children[1].props;
   assert.equal(withBuddy.actors[0].pet.id, "desk-moffy");
-  withBuddy.changePet("companion", "desk-codex");
+  withBuddy.changePet("companion", "archive-codex");
   const switchedBuddy = WindowPets({ chat: null }).children[1].props;
-  assert.equal(switchedBuddy.actors[0].pet.id, "desk-codex");
+  assert.equal(switchedBuddy.actors[0].pet.id, "archive-codex");
   assert.equal(switchedBuddy.pet.id, "desk-clawd");
 });
 
-test("the shipped catalog declares all 44 assets and chooses one pet by default", () => {
+test("the shipped catalog declares all 43 assets and migrates the retired pet to Codey", () => {
   const root = path.join(__dirname, "..");
   const manifest = require("../plugin.json");
   const source = manifest.entries.web.map((entry) => fs.readFileSync(path.join(root, entry), "utf8")).join("\n");
   const host = { React: {}, register() {}, settings() {} };
   const { catalog, companions, prefs, resolve, menu, anatomical } = new Function("host", source +
     "\nreturn { catalog: MASCOT_CATALOG, companions: COMPANIONS, prefs: preferencesOf, resolve: resolvePet, menu: petMenu, " +
-    "anatomical: new Set(['archive-cursor', ...Object.keys(CRAB_RIGS), ...Object.keys(CUTOUT_CREATURES), ...Object.keys(MASCOT_ANATOMY)]) };")(host);
-  assert.equal(catalog.length, 44);
+    "anatomical: new Set(['archive-cursor', ...Object.keys(CRAB_RIGS), ...Object.keys(CUTOUT_CREATURES), ...Object.keys(MASCOT_ANATOMY), ...Object.keys(ICON_MORPHS)]) };")(host);
+  assert.equal(catalog.length, 43);
   assert.deepEqual(catalog.map((pet) => pet.path), manifest.assets);
-  assert.equal(new Set(catalog.map((pet) => pet.id)).size, 44);
+  assert.equal(new Set(catalog.map((pet) => pet.id)).size, 43);
   assert.deepEqual(catalog.filter(({ id }) => !anatomical.has(id)).map(({ id }) => id),
-    ["desk-codex", "desk-moffy", "desk-dafeiyu"]);
+    ["desk-moffy", "desk-dafeiyu"]);
   for (const file of manifest.assets) assert.ok(fs.statSync(path.join(root, file)).size > 0);
   assert.equal(prefs({ companion: true }).playmateEnabled, false);
   assert.equal(prefs({ playmateEnabled: true }).playmateEnabled, true);
@@ -188,7 +188,8 @@ test("the shipped catalog declares all 44 assets and chooses one pet by default"
   assert.equal(prefs({ visibleSubagents: 0 }).visibleSubagents, 0);
   assert.equal(prefs({ sleepAfter: 48 }).sleepAfter, 48);
   assert.equal(prefs({ visibleSubagents: 3 }).visibleSubagents, 3);
-  assert.equal(resolve(catalog, {}, "codex").name, "Codex");
+  assert.equal(resolve(catalog, {}, "codex").name, "Codey");
+  assert.equal(resolve(catalog, { default: "desk-codex" }, "default").name, "Codey");
   assert.equal(resolve(catalog, {}, "default").name, "Dafeiyu");
   assert.equal(prefs({}).subagentScale, 0.8);
   assert.equal(prefs({ scale: 1.75 }).scale, 1.75);
@@ -198,7 +199,7 @@ test("the shipped catalog declares all 44 assets and chooses one pet by default"
   const items = menu(catalog, "desk-clawd", true);
   const mixed = menu([{ id: "z", name: "Zebra" }, { id: "b", name: "bear" }, { id: "a", name: "Alpaca" }], "b", false);
   assert.deepEqual(mixed[0].children.map(({ label }) => label), ["Alpaca", "bear", "Zebra"]);
-  assert.ok(!catalog.some(({ id }) => id === "extra-opencode-buddy-presets"));
+  assert.ok(!catalog.some(({ id }) => id === "extra-opencode-buddy-presets" || id === "desk-codex"));
   assert.deepEqual(Object.keys(MASCOT_PHYSICS).sort(), [...catalog, ...companions].map(({ id }) => id).sort());
   const sample = (id) => Array.from({ length: 12 }, (_, i) => mascotStride(MASCOT_PHYSICS[id], i * 2));
   assert.notDeepEqual(sample("archive-copilot"), sample("archive-kiro"));
@@ -216,6 +217,32 @@ test("legacy sheet dimensions can be rejected before bitmap decoding", () => {
   png.writeUInt32BE(2288, 20);
   assert.deepEqual(sheetSize(png), [1536, 2288]);
   assert.deepEqual(sheetSize(png.subarray(0, 23)), []);
+});
+
+test("Antigravity retains one outline when its motion is interrupted", () => {
+  const root = path.join(__dirname, "..");
+  const source = ["motion.js", "icon-morph.js"].map((name) => fs.readFileSync(path.join(root, name), "utf8")).join("\n");
+  const create = new Function(source + "\nreturn iconMorphPlayer;")();
+  let contour = [];
+  const ctx = {
+    createLinearGradient: () => ({ addColorStop() {} }),
+    moveTo: (...xy) => contour.push(["M", ...xy]),
+    bezierCurveTo: (...xy) => contour.push(["C", ...xy]),
+    closePath: () => contour.push(["Z"]),
+    beginPath() { contour = []; },
+    clearRect() {}, ellipse() {}, fill() {}, stroke() {}, save() {}, restore() {}, translate() {},
+  };
+  const player = create({ dataset: {}, getContext: () => ctx }, { id: "extra-brand-icons-antigravity-color" });
+  player.set("walk", 0);
+  player.frame(120, false, 1, 11);
+  const moving = contour;
+  player.set("hop", 120);
+  player.frame(120, false, 1);
+  assert.deepEqual(contour, moving);
+  player.frame(310, false, 1);
+  assert.notDeepEqual(contour, moving);
+  assert.equal(contour.filter(([op]) => op === "M").length, 1);
+  assert.equal(contour.filter(([op]) => op === "Z").length, 1);
 });
 
 test("Calico alternates planted paws, loads the pounce, then compresses on landing", () => {
@@ -291,35 +318,6 @@ test("larger pets use scaled bounds and protected-control footprints", () => {
   const point = { x: 25, y: 50 };
   assert.notDeepEqual(playback.safePoint(point, large.bounds, obstacles, large.body), point);
   assert.deepEqual(playback.safePoint(point, child.bounds, obstacles, child.body), point);
-});
-
-test("Codex keeps the working body cel while the terminal changes", () => {
-  const manifest = require("../plugin.json");
-  const source = manifest.entries.web.map((entry) => fs.readFileSync(path.join(__dirname, "..", entry), "utf8")).join("\n");
-  const host = { React: {}, register() {}, settings() {} };
-  const playerFor = new Function("host", source + "\nreturn spritePlayer;")(host);
-  const calls = [];
-  const context = new Proxy({}, {
-    get(target, key) {
-      return target[key] ?? (() => {});
-    },
-  });
-  const scratch = { drawImage: (...args) => calls.push(args) };
-  Object.setPrototypeOf(scratch, context);
-  const canvas = {
-    ownerDocument: { createElement: () => ({ getContext: () => scratch }) },
-    getContext: () => context,
-    width: 120, height: 100, dataset: {},
-  };
-  const sheet = { complete: true, naturalWidth: 1536, naturalHeight: 2288 };
-  const player = playerFor(canvas, { id: "desk-codex", legacy: true }, { set() {} }, null, sheet);
-  player.set("work", 0);
-  for (const time of [0, 300, 550, 820, 1100, 1380]) {
-    calls.length = 0;
-    player.frame(time, false);
-    assert.ok(calls.filter(([, , , width]) => width === 192).every(([, x]) => x === 0));
-    if ([300, 550, 820].includes(time)) assert.ok(calls.some(([, x]) => x >= 192));
-  }
 });
 
 function behaviorFixture() {

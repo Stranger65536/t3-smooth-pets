@@ -372,7 +372,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         ? !canTouch ? "bow" : actingSeed(cue.childId) % 2 === 1 ? "high-five" : "celebrate"
         : "celebrate";
       const mainPose = cue?.kind === "success" ? parentStage?.marker || still ? gesture : "present" : CEREMONIES[cue?.kind]?.pose;
-      const card = mainCue && !frozen && cue.kind === "delegate" && current.pet.id === "desk-codex"
+      const card = mainCue && !frozen && cue.kind === "delegate" && current.pet.id === "archive-codex"
         ? taskCardBeat(now - cue.at) : null;
       render(main, card?.pose ?? (mainCue ? mainPose : result.main), partnerDirection,
         placement.position, card ? { ...card, kind: "task-card" } : result.effect);
@@ -548,7 +548,8 @@ function WindowPets({ chat }) {
   // saved home for the main actor regardless of its appearance.
   const initialHome = useRef(null);
   if (!initialHome.current && pet) {
-    initialHome.current = host.storage.get(`home:${pet.id}`, host.storage.get("home", DEFAULT_HOME));
+    const oldHome = pet.id === "archive-codex" ? host.storage.get("home:desk-codex") : undefined;
+    initialHome.current = host.storage.get(`home:${pet.id}`, oldHome ?? host.storage.get("home", DEFAULT_HOME));
   }
   const home = host.storage.use(MAIN_HOME_KEY, initialHome.current ?? DEFAULT_HOME);
   useLayoutEffect(() => {
@@ -564,8 +565,8 @@ function WindowPets({ chat }) {
     label: { wait: "Waiting", queued: "Queued", work: "Working", success: "Finished", failure: "Failed", cancel: "Stopped" }[phase],
   }));
   if (options.playmateEnabled && actors.length === 0 && overflow === 0 && pet) {
-    const buddy = pets.find((candidate) => candidate.id === options.buddyPet) ??
-      pets.find((candidate) => candidate.id === (pet.id === "desk-codex" ? "desk-clawd" : "desk-codex"));
+    const buddy = pets.find((candidate) => candidate.id === currentPetId(options.buddyPet)) ??
+      pets.find((candidate) => candidate.id === (pet.id === "archive-codex" ? "desk-clawd" : "archive-codex"));
     actors.push({ id: "companion", pet: buddy, action: "idle" });
   }
   const shown = actors.filter((actor) => overrides[actor.id] !== "none").map((actor) => ({
@@ -686,7 +687,8 @@ function PlacementSettings({ ui }) {
     h(ui.Section, { title: "Pet for each agent" }, [...providers].map(([key, label]) => {
       const options = [["auto", key === "default" ? "Dafeiyu (default)" : "By model name / fallback"],
         ...pets.map((pet) => [pet.id, pet.name]), ["none", "Hide pet"]];
-      const value = options.some(([id]) => id === assignments[key]) ? assignments[key] : "auto";
+      const saved = currentPetId(assignments[key]);
+      const value = options.some(([id]) => id === saved) ? saved : "auto";
       return row(key, label, selection(label, value, options, (next) => {
         if (next) save("assignments", { ...host.storage.get("assignments", ASSIGNMENTS), [key]: next });
       }), key === "default" ? "Default pet for agents without a matching mascot or assignment." : undefined);
@@ -726,7 +728,7 @@ function PlacementSettings({ ui }) {
       ...[["hidden", "Hide pets"], ["pinned", "Pin the main pet"], ["quiet", "Quiet mode"], ["playmateEnabled", "Show an idle playmate"]].map(([key, label]) =>
         row(key, label, h(ui.Switch, { checked: checked[key], "aria-label": label, onCheckedChange: (value) => change(key, value) }))),
       row("buddyPet", "Buddy mascot",
-        selection("Buddy mascot", pets.some((pet) => pet.id === checked.buddyPet) ? checked.buddyPet : "auto",
+        selection("Buddy mascot", pets.some((pet) => pet.id === currentPetId(checked.buddyPet)) ? currentPetId(checked.buddyPet) : "auto",
           [["auto", "Automatic"], ...pets.map((pet) => [pet.id, pet.name])],
           (value) => { if (value != null) change("buddyPet", value === "auto" ? "" : value); }),
         "Used when the idle playmate is enabled."),

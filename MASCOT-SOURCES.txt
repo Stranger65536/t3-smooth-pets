@@ -69,7 +69,7 @@ https://github.com/lobehub/lobe-icons
 https://developers.openai.com/codex/pets
 Desk Pets local atlas references (source revision 01a06d1)
 https://github.com/ZiHao256/t3x-desk-pets/tree/01a06d1/pets
-T3 Smooth Pets adds original paint-over rear and rear-quarter cels to the four Desk Pets atlases. Their source artwork and terms are credited below.
+T3 Smooth Pets uses source artwork from the Clawd, Moffy, and Dafeiyu Desk Pets atlases. Their source artwork and terms are credited below.
 The 0.5.5 review includes contour redraws and sampling adjustments derived from those atlases. The original source terms remain applicable.
 The upstream project distinguishes its MIT-licensed code from its artwork.
 Clawd and Moffy are the publisher's non-commercial fan artwork; character ownership remains with the respective owners.

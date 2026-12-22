@@ -2,13 +2,11 @@
 
 // Local shapes are anchored at the joints where their secondary motion begins.
 const ROO_SHAPES = {
-  tail: "M1,-4 C-12,-2 -30,4 -46,11 L-46,13 C-24,11 -11,10 4,4Z",
-  body: "M-19,0 C-23,-8 -17,-19 -8,-23 C3,-29 17,-26 21,-19 C25,-14 16,-5 8,1 C1,7 -12,8 -19,0Z",
-  thigh: "M-8,-5 Q-7,-14 2,-14 Q11,-13 10,-5 Q9,3 1,10 Q-2,13 -6,10 Q-9,8 -8,3Z",
-  toes: "M-4,-1 Q-3,-4 1,-3 L5,-1 L14,0 Q18,1 16,4 L-2,4 Q-6,3 -4,-1Z",
-  forearm: "M1,-4 C5,-3 6,1 7,5 L13,6 Q16,7 14,10 L6,10 Q2,9 -2,3Z",
-  head: "M-11,4 C-11,-2 -9,-7 -5,-8 C-8,-14 -9,-21 -5,-22 C-1,-22 1,-15 3,-9 C8,-15 12,-17 13,-14 C14,-10 11,-5 10,-4 L17,0 L22,7 Q23,11 19,11 L10,10 C4,13 -4,12 -11,7Z",
-  belly: "M-15,2 C-16,-3 -11,-7 -4,-9 Q12,-13 20,-19 C18,-9 8,1 0,4 Q-9,6 -15,2Z",
+  body: "M-24,0 C-25,-13 -14,-23 -7,-25 C-1,-29 0,-34 4,-36 C10,-40 16,-35 18,-29 C19,-25 22,-20 22,-16 C22,-9 17,-5 10,0 C4,7 -5,13 -15,11 C-21,10 -24,6 -24,0Z",
+  brisket: "M-12,8 C-3,6 0,0 4,-9 C7,-14 11,-18 13,-24 C17,-25 20,-20 20,-15 C19,-8 13,-3 8,2 C3,7 -5,12 -12,8Z",
+  toes: "M-5,1 C-6,-2 -4,-5 0,-5 C3,-4 6,-2 12,-2 L20,-1 Q23,0 21,3 L11,4 L-2,5 Q-6,5 -5,1Z",
+  head: "M-12,1 C-9,-3 -8,-8 -4,-9 C0,-12 8,-10 12,-4 L24,5 Q27,8 23,10 L16,11 L7,8 C2,10 -8,9 -12,4Z",
+  ear: "M-3,3 C-8,-2 -8,-12 -5,-19 Q-2,-23 1,-18 C5,-14 6,-2 2,3Z",
 };
 
 const WHALE_SHAPES = {
@@ -45,9 +43,9 @@ const BIRD_SHAPES = {
 };
 
 function paintRoo(ctx, art, motion) {
-  const { lift, reach, compression, sleep, blink, signal, follow, profile, travel, phase } = motion;
-  const ivory = "#faf2df";
-  const rise = lift * 0.63;
+  const { lift, reach, compression, sleep, blink, signal, follow, profile, travel, phase, jump } = motion;
+  const ivory = "#fbf8ef";
+  const rise = lift * 0.56;
   ctx.translate(2, rise);
   function part(name, x, y, angle, fill, width = 1) {
     ctx.save();
@@ -57,43 +55,69 @@ function paintRoo(ctx, art, motion) {
     calicoPath(ctx, art[name], fill);
     ctx.restore();
   }
-  const support = (1 - sleep) * (travel ? 1 - clampUnit(-lift / 7) : clampUnit(compression * 1.45));
-  const extension = clampUnit(-lift / 11);
-  const takeoff = travel && phase < 0.41 ? extension : 0;
-  const tuck = Math.max(sleep, extension * (1 - takeoff));
-  const tailAngle = follow * -0.22 + sleep * -0.13 -
-    Math.sin(support * Math.PI * 0.55) * 0.11;
-  part("tail", -14 + sleep * 4, -8 + sleep * 4 + support * 2, tailAngle, "#d7c0a2");
+  const flight = clampUnit(-lift / 12);
+  const push = flight * (travel ? 1 - easeOut((phase - 0.17) / 0.31) : easeOut(reach / 12));
+  const tuck = Math.max(sleep, flight - push * 0.7);
+  const contactPhase = (phase + 0.16) % 1;
+  const groundSpan = 0.32;
+  const swingProgress = clampUnit((contactPhase - groundSpan) / (1 - groundSpan));
+  const swing = swingProgress * swingProgress * (3 - 2 * swingProgress);
+  const stance = travel && !jump ? (contactPhase < groundSpan ? groundSpan / 2 - contactPhase :
+    (swing - 0.5) * groundSpan) * MASCOT_PHYSICS["archive-roo"][1] : 0;
+  const torso = { x: reach * 0.32 + sleep * 2, y: -15 + compression * 4 + sleep * 8 };
+  const angle = reach * -0.028 + sleep * 0.88 + follow * 0.11;
+  const local = (x, y) => [torso.x + Math.cos(angle) * x - Math.sin(angle) * y,
+    torso.y + Math.sin(angle) * x + Math.cos(angle) * y];
+  const tailRoot = local(-19, 1);
+  const tailInset = local(-11, -5);
+  const tailEnd = [-56 + sleep * 9, 6 - rise * (1 - flight) - flight * 14 + follow * 6];
+  ctx.beginPath();
+  ctx.moveTo(...tailInset);
+  ctx.bezierCurveTo(tailRoot[0] - 11, tailRoot[1] + 3, tailEnd[0] + 17, tailEnd[1] - 3, ...tailEnd);
+  ctx.quadraticCurveTo(tailEnd[0] - 2, tailEnd[1] + 2, tailEnd[0] + 6, tailEnd[1] + 2);
+  ctx.bezierCurveTo(tailEnd[0] + 17, tailEnd[1] + 3, tailRoot[0] - 5, tailRoot[1] + 10, ...local(-11, 5));
+  ctx.closePath();
+  ctx.fillStyle = "#e5dbc8";
+  ctx.strokeStyle = CALICO_INK;
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.fill();
   function hind(far) {
-    const offset = far ? -3.3 : 0;
-    const color = far ? "#c9aa86" : ivory;
-    const hip = [-12 + offset + sleep * 6, -14 + offset * 0.55 + sleep * 7];
-    const knee = [hip[0] + 7 + tuck * 5 - takeoff * 10,
-      hip[1] + 7 - tuck * 3 + takeoff * 6];
-    const contact = travel && support > 0.7 ? -rise : 0;
-    const hock = [hip[0] - 2 + tuck * 12 - takeoff * 8 + reach * 0.28,
-      contact + offset * 0.65 - 2 - tuck * 9 + takeoff * 4];
-    animalLeg(ctx, hip, knee, hock, color, far ? 4.8 : 6);
-    part("thigh", hip[0] + 3, hip[1] + 2, Math.atan2(-(knee[0] - hip[0]), knee[1] - hip[1]) + 0.52, color, far ? 0.78 : 0.9);
-    part("toes", hock[0], hock[1], takeoff * 0.31 - tuck * 0.56, color, far ? 0.83 : 1);
+    const offset = far ? -4 : 0;
+    const color = far ? "#dacdba" : ivory;
+    const hip = local(-12 + offset, -2 + offset * 0.34);
+    const ankle = [-9 + offset + stance + tuck * 11 - push * 13 + sleep * 12,
+      2 + offset * 0.68 - rise * (1 - flight) - tuck * 8 + push * 3];
+    // The large proximal thigh points forward. The thin shin then returns
+    // backwards to the hock, where the independent long digits leave it.
+    const knee = [hip[0] * 0.58 + ankle[0] * 0.42 + 12 - push * 7,
+      hip[1] * 0.44 + ankle[1] * 0.56 - 4 - tuck * 3];
+    calicoLimb(ctx, hip, knee, ankle, color, far ? 6.2 : 8);
+    part("toes", ...ankle, push * 0.59 - tuck * 0.56, color, far ? 0.76 : 0.93);
   }
   hind(true);
   ctx.save();
-  ctx.translate(1, -14 + sleep * 9);
-  ctx.rotate(reach * -0.023 + sleep * 0.13);
-  ctx.scale(1 + sleep * 0.17, 1 - sleep * 0.38 - compression * 0.26);
+  ctx.translate(torso.x, torso.y);
+  ctx.rotate(angle);
+  ctx.scale(1 - profile * 0.13, 1 - compression * 0.09);
   calicoPath(ctx, art.body, ivory);
-  calicoPath(ctx, art.belly, "#e0c9ac", false);
+  calicoPath(ctx, art.brisket, "#e7dcc8", false);
   ctx.restore();
   hind(false);
-  part("forearm", 14 + reach * 0.15, -28 + sleep * 21, -signal * 0.67 + tuck * 0.25 + reach * 0.025, "#ebd8b9");
+  const shoulder = local(13, -22);
+  const elbow = local(10 + tuck * 2, -13 + signal * -3);
+  const wrist = local(20 + signal * 5 - tuck * 3, -11 - signal * 8);
+  calicoLimb(ctx, shoulder, elbow, wrist, "#ebdfc9", 2.85);
+  const skull = local(14 - profile * 4 - sleep * 3, -29 + sleep * 6 + flight * 8);
   ctx.save();
-  ctx.translate(18 + reach * 0.49 - profile * 10, -36 + sleep * 28 + compression * 6);
-  ctx.rotate(reach * -0.018 + sleep * 0.39 + follow * 0.11);
-  ctx.scale(1 - profile * 0.17, 1);
+  ctx.translate(...skull);
+  ctx.rotate(angle * 0.75 + sleep * 0.16 - follow * 0.09);
+  ctx.scale(0.83 - profile * 0.13, 0.86);
+  part("ear", -3, -6, -0.28 - follow * 0.25 - sleep * 0.85 - flight * 0.6, "#d9cbb7", 0.75);
   calicoPath(ctx, art.head, ivory);
-  ellipse(ctx, 7, 0.5, 1.6, 0.55 + 1.45 * (1 - blink), CALICO_INK);
-  ellipse(ctx, 20, 7, 1.7, 1.2, CALICO_INK);
+  part("ear", 1, -7, 0.18 - follow * 0.36 - sleep * 0.75 - flight * 0.6, ivory, 0.78);
+  ellipse(ctx, 8.5, -1.0, 1.38, 0.48 + 1.42 * (1 - blink), CALICO_INK);
+  ellipse(ctx, 23, 6.3, 1.85, 1.5, CALICO_INK);
   ctx.restore();
 }
 
@@ -363,72 +387,6 @@ function paintGoose(ctx, art, motion) {
   ctx.restore();
 }
 
-const SYMBOL_CUTOUTS = {
-  cursor: {
-    body: "M0,-26 L24,-12 L24,14 L0,28 L-24,14 L-24,-12Z",
-    near: "M0,-26 L24,-12 L0,2 L-24,-12Z",
-    far: "M24,-12 L24,14 L0,28 L0,2Z",
-    color: "#d5d5dd", light: "#f4f2f6", shade: "#a19fb2", eye: "#575569",
-  },
-  pi: {
-    body: "M-23,-19 L23,-19 L23,-9 L17,-9 L17,5 Q17,9 22,9 L22,16 L13,16 Q6,16 6,7 L6,-9 L-5,-9 L-5,17 L-16,17 L-16,-9 L-23,-9Z",
-    near: "M-22,-18 L22,-18 L22,-15 L-22,-15Z",
-    color: "#efc7a0", light: "#ffe3c1", shade: "#ab735d", eye: "#57434c",
-  },
-  kimi: {
-    body: "M-20,-23 L-10,-23 L-10,-2 L10,-23 L23,-23 L2,0 L23,24 L10,24 L-10,3 L-10,24 L-20,24Z",
-    near: "M-19,-22 L-14,-22 L-14,23 L-19,23Z",
-    color: "#f1ece5", light: "#fff9fa", shade: "#a5b8e9", eye: "#343744",
-  },
-  gemini: {
-    body: "M0,-28 Q5,-6 28,0 Q6,5 0,28 Q-6,6 -28,0 Q-5,-5 0,-28Z",
-    near: "M0,-28 Q5,-6 28,0 Q12,-2 0,6 Q3,-10 0,-28Z",
-    far: "M0,28 Q-6,6 -28,0 Q-13,3 0,-5 Q-4,12 0,28Z",
-    color: "#978df2", light: "#e39aee", shade: "#7198e5", eye: "#3f2d72",
-  },
-  opencode: {
-    body: "M-23,-23 L23,-23 L23,23 L-23,23Z M-13,-12 L-13,12 L13,12 L13,-12Z",
-    near: "M-23,-23 L23,-23 L23,-16 L-23,-16Z",
-    far: "M-23,15 L23,15 L23,23 L-23,23Z",
-    color: "#e8e1d6", light: "#f9f7ed", shade: "#9d8c84", eye: "#50444a",
-  },
-};
-
-function symbolCutout(symbol) {
-  const { body, near, far, color, light, shade, eye } = SYMBOL_CUTOUTS[symbol];
-  return {
-    shapes: far ? { body, near, far } : { body, near },
-    paint(ctx, art, motion) {
-      const { lift, reach, compression, sleep, blink, signal, follow, profile, rear, step } = motion;
-      const stalks = symbol === "pi" || symbol === "opencode";
-      ctx.translate(0, -25 + lift * 0.66 + sleep * 12.5);
-      ctx.rotate(follow * (symbol === "cursor" ? 0.61 : 0.31) + sleep * (symbol === "pi" ? 0.3 : 0.61));
-      ctx.scale(1 - profile * 0.16 + sleep * 0.12, 1 - sleep * 0.36 - compression * 0.24);
-      if (stalks) {
-        for (const direction of [-1, 1]) {
-          ellipse(ctx, direction * (11 + step * 3), 26 - Math.max(0, step * direction) * 4, 5.3, 3.6, shade);
-        }
-      }
-      calicoPath(ctx, art.body, color);
-      calicoPath(ctx, art.near, light, false);
-      if (art.far) calicoPath(ctx, art.far, shade, false);
-      ctx.globalAlpha = 1 - rear;
-      const eyeY = symbol === "cursor" ? 3 : symbol === "pi" ? -13 : 0;
-      if (symbol === "opencode" || symbol === "kimi") {
-        const x = symbol === "kimi" ? 16 + Math.max(0, signal) * 6 : signal * 7;
-        const y = symbol === "kimi" ? -22 + signal * 5 + sleep * 15 : -signal * 12;
-        ellipse(ctx, x, y, 5.2, 1.1 + 4.1 * (1 - blink), symbol === "kimi" ? "#549bff" : shade);
-        if (blink < 0.75) ellipse(ctx, x + 1.2, y - 0.45, 1.48, 1.75, eye);
-      } else {
-        for (const offset of [-1, 1]) {
-          ellipse(ctx, 6 * offset + reach * 0.22 + signal * 2, eyeY + (symbol === "cursor" ? 2.5 * offset : 0),
-            1.85, 0.5 + (1 - blink) * 1.9, eye);
-        }
-      }
-    },
-  };
-}
-
 const CUTOUT_CREATURES = {
   "archive-roo": { shapes: ROO_SHAPES, paint: paintRoo },
   "archive-deepseek": { shapes: WHALE_SHAPES, paint: (ctx, art, motion) => paintWhale(ctx, art, motion, WHALE_COATS.running) },
@@ -440,11 +398,6 @@ const CUTOUT_CREATURES = {
   "archive-pi": { shapes: {}, paint: paintPanda },
   "archive-opencode": { shapes: BIRD_SHAPES, paint: paintDuck },
   "archive-goose": { shapes: BIRD_SHAPES, paint: paintGoose },
-  "archive-kimi": symbolCutout("kimi"),
-  "extra-brand-icons-cursor": symbolCutout("cursor"),
-  "extra-brand-icons-gemini-color": symbolCutout("gemini"),
-  "extra-brand-icons-opencode": symbolCutout("opencode"),
-  "extra-brand-icons-pi": symbolCutout("pi"),
 };
 
 function creaturePlayer(canvas, pet) {

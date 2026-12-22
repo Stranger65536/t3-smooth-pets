@@ -49,31 +49,28 @@ function crabStroke(ctx, points, width, color) {
   ctx.stroke();
 }
 
-function crabLeg(ctx, rig, jointX, jointY, side, index, footX, footY, rest, near) {
-  // The proximal segment swings from the underside. The knee stays proud of
-  // the foot even during a tucked pose, so the shell never becomes a leg.
-  const kneeX = jointX + side * (10.5 - index * 0.65 - 4 * rest);
-  const kneeY = jointY + 1.6 + 2 * rest;
-  const points = [[jointX, jointY], [kneeX, kneeY], [footX, footY]];
-  crabStroke(ctx, points, near ? 4.4 : 3.6, rig.shadow);
-  crabStroke(ctx, points, near ? 2.5 : 1.75, near ? rig.shell : rig.lit);
-  ellipse(ctx, footX, footY, near ? 2 : 1.55, 1.45, near ? rig.shell : rig.shadow);
-}
-
-function crabPincer(ctx, rig, side, shellX, shellY, x, y, open) {
-  const socket = [shellX + side * 20, shellY - 1];
-  const elbow = [shellX + side * 26, (shellY + y) / 2 + 4];
-  crabStroke(ctx, [socket, elbow, [x, y]], 6, rig.shadow);
-  crabStroke(ctx, [socket, elbow, [x, y]], 3.9, rig.shell);
+function crabBlock(ctx, rig, x, y, tipX, tipY, width) {
+  const dx = tipX - x;
+  const dy = tipY - y;
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(side * Math.max(-0.55, Math.min(0.32, (y - shellY) / 23)));
-  ctx.scale(side, 1);
-  const extra = rig.lobster ? 2 : 0;
-  crabShape(ctx, [[-4,-4],[3,-5.5-extra],[8+extra,-4-extra],[7+extra,-1-open],[2,-0.7],[-4,2]], rig.lit);
-  crabShape(ctx, [[-4,-1],[2,0.7],[7+extra,1.2+open],[7+extra,3+extra],[2,5+extra],[-4,3]], rig.shell);
-  ellipse(ctx, -2.9, 0, 2, 2.5, rig.shell);
+  ctx.rotate(Math.atan2(dy, dx));
+  const length = Math.hypot(dx, dy);
+  ctx.fillStyle = rig.shadow;
+  ctx.fillRect(-2.5, -width / 2, length + 2.5, width);
+  ctx.fillStyle = rig.shell;
+  ctx.fillRect(-2.5, -width / 2, length + 1.8, width - 0.6);
   ctx.restore();
+}
+
+function crabArm(ctx, rig, side, socketX, socketY, handX, handY) {
+  if (rig.icon) {
+    const angle = Math.atan2(handY - socketY, side * (handX - socketX));
+    ellipse(ctx, handX - side * 1.6, handY, 5.3, 7 * (1 - 0.12 * Math.abs(Math.sin(angle))), rig.shadow, side * angle);
+    ellipse(ctx, handX - side * 2, handY - 0.55, 4.8, 6.3, rig.shell, side * angle);
+    return;
+  }
+  crabBlock(ctx, rig, socketX, socketY, handX, handY, rig.lobster ? 5 : 6.3);
 }
 
 function crabShell(ctx, rig, x, y, breath, rest, eye, groove, side) {
@@ -81,13 +78,15 @@ function crabShell(ctx, rig, x, y, breath, rest, eye, groove, side) {
   ctx.translate(x, y);
   ctx.scale(1 + rest * 0.05, 1 - rest * 0.19 + breath * 0.02);
   if (rig.icon) {
-    ellipse(ctx, 0, -9, 22, 23, rig.shadow);
-    ellipse(ctx, -0.8, -9.7, 21, 22, rig.shell);
-    ellipse(ctx, -7, -23, 10, 5, rig.lit);
+    const gradient = ctx.createLinearGradient(-14, -30, 14, 16);
+    gradient.addColorStop(0, rig.lit);
+    gradient.addColorStop(0.44 + rest * 0.16, rig.shell);
+    gradient.addColorStop(1, rig.shadow);
+    ellipse(ctx, 0, -9, 22, 23, gradient);
   } else {
     const outline = rig.lobster
       ? [[-21,-4],[-22,-15],[-17,-24],[17,-24],[22,-15],[21,-4],[15,9],[-15,9]]
-      : [[-23,8],[-23,-20],[23,-20],[23,8],[18,11],[-18,11]];
+      : [[-23,9],[-23,-20],[23,-20],[23,9]];
     crabShape(ctx, outline, rig.shadow);
     crabShape(ctx, outline.map(([sx, sy]) => [sx * 0.96, sy * 0.93 - 0.6]), rig.shell);
     ctx.fillStyle = rig.lit;
@@ -110,11 +109,11 @@ function crabShell(ctx, rig, x, y, breath, rest, eye, groove, side) {
 }
 
 function crabAntennae(ctx, rig, x, y, age, rest) {
-  if (!rig.lobster && !rig.icon) return;
+  if (!rig.icon) return;
   for (const sign of [-1, 1]) {
     const reach = Math.sin(age / 170 + sign) * 1.25 * (1 - rest);
     crabStroke(ctx, [[x + sign * 8,y - 19 + rest * 3],[x + sign * (13 + 4 * rest),y - 30 + rest * 11],
-      [x + sign * (19 + reach),y - 34 + rest * 16]], rig.icon ? 2 : 1.6, rig.lit);
+      [x + sign * (19 + reach),y - 34 + rest * 16]], 2, rig.lit);
   }
 }
 
@@ -164,6 +163,12 @@ function crabProps(ctx, rig, x, y, age, activity, hand, busy, groove) {
       ctx.fillStyle = "#bac8cf";
       ctx.fillRect(-7, -19, 14, 5.5);
       ctx.restore();
+      ctx.fillStyle = "#3a525c";
+      ctx.fillRect(x + 34, 86, 15, 3.2);
+      ctx.fillStyle = "#879aa0";
+      ctx.fillRect(x + 37, 81, 9, 5);
+      ctx.fillStyle = "#ea655c";
+      ctx.fillRect(x + 38.5, 78 + activity * 2, 6, 3.1);
       break;
     }
     case "headset": {
@@ -190,8 +195,7 @@ function crabJuggle(ctx, age, x, y, rest) {
     const toss = Math.floor(elapsed / duration);
     const phase = elapsed % duration / duration;
     const side = toss % 2 === 0 ? 1 : -1;
-    // Toss arc ends over the opposite claw. A brief cradle aligns it with
-    // that claw before its next toss instead of respawning at the top.
+    // The toss ends at the opposite hand, aligned for the next arc.
     const flight = clampUnit(phase / 0.8);
     const bx = x + side * (1 - 2 * flight) * (26 - 8 * rest);
     const by = y - 1 - (1 - rest) * 45 * flight * (1 - flight) * 4;
@@ -247,25 +251,33 @@ function crabPlayer(canvas, pet) {
       const groove = rig.prop === "headset" && !still && busy ? (1 + Math.sin(time / 150)) / 2 : 0;
       const workHammer = rig.prop === "builder" && !still && busy ? (1 - Math.cos(time / 146)) ** 2 / 4 : 0;
       const shellX = 60 + heading * (travel ? 1.5 : 0.6) + accent + groove * 1.1;
-      const shellY = 62 + rise + rest * 8 + breath * (rest ? 0.75 : 0.31) + groove * 0.55;
+      const shellY = (rig.icon ? 68 : rig.lobster ? 58 : 73) + rise + rest * 5 + breath * (rest ? 0.55 : 0.31) + groove * 0.55;
       const y = shellY + rest * 0.9;
       const c = Math.max(base.eyes, rest, still ? 0 : 1 - Math.abs(time % 4470 - 4190) / 100);
       ctx.clearRect(0, 0, PET_WIDTH, PET_HEIGHT);
       ellipse(ctx, 60, 90, 29, 3, "#171a323b");
       if (rig.lobster) {
-        for (let i = 3; i >= 0; i--) {
-          ellipse(ctx, shellX - heading * (6 + i * 2), y + 3 + i * (4 - rest), 12 - i * 2.15, 5.1 - i * 0.55,
-            i % 2 ? rig.shadow : rig.shell, heading * i * 0.11);
-        }
+        ctx.save();
+        ctx.translate(shellX, y + 8);
+        ctx.rotate(heading * (travel ? 0.19 : 0.07) * (1 - rest));
+        const bend = rise * 0.25 - rest * 4;
+        crabShape(ctx, [[-11,0],[11,0],[11,14+bend],[15,14+bend],[15,19+bend],[10,19+bend],[10,23+bend],
+          [-10,23+bend],[-10,19+bend],[-15,19+bend],[-15,14+bend],[-11,14+bend]], rig.shadow);
+        ctx.fillStyle = rig.shell;
+        ctx.fillRect(-8.5, 13 + bend, 17, 6);
+        ctx.fillStyle = rig.lit;
+        ctx.fillRect(-6, 19 + bend, 12, 2.2);
+        ctx.restore();
       }
       for (const side of [-1, 1]) {
-        for (let i = 3; i >= 0; i--) {
+        const feet = rig.lobster ? 0 : rig.icon ? 1 : 2;
+        for (let i = 0; i < feet; i++) {
           const step = crabFoot(stride, side, i);
-          const hipX = shellX + side * (7 + i * 3.35 - rest * i * 0.45);
-          const hipY = y + 4.5 + (3 - i) * 1.8;
-          const toeX = 60 + side * (12 + i * 5.1 - rest * (3 + i)) + direction * step.x * stepAmount;
-          const floor = 89 - i * 2.5 - step.lift * stepAmount + rise * Number(airborne);
-          crabLeg(ctx, rig, hipX, hipY, side, i, toeX, floor, rest, i < 2);
+          const hipX = shellX + side * ((rig.icon ? 6 : 9) + i * 7.5);
+          const hipY = y + (rig.icon ? 11 : 8) - rest;
+          const toeX = hipX + side * rest * 2.8 + direction * step.x * stepAmount * 0.42;
+          const floor = 89 - step.lift * stepAmount * 0.55 + rise * Number(airborne);
+          crabBlock(ctx, rig, hipX, hipY, toeX, floor, rig.icon ? 5.6 : 3.65);
         }
       }
       crabAntennae(ctx, rig, shellX, y, still ? 0 : time, rest);
@@ -281,12 +293,16 @@ function crabPlayer(canvas, pet) {
         const lead = side === direction;
         const type = rig.prop === "terminal" && rest < 0.03;
         const typing = type && busy && !still ? Math.sin(time / 56 + (side < 0 ? Math.PI : 0)) : 0;
-        const pinching = !rig.prop && action === "work" && !still ? Math.sin(time / 118 + side * Math.PI / 2) * 0.8 : 0;
+        const working = !rig.prop && action === "work" && !still ? Math.sin(time / 118 + side * Math.PI / 2) * 0.8 : 0;
         const juggling = rig.prop === "juggle" && propTime > 0 ? Math.sin(propTime / 162 + (side < 0 ? Math.PI : 0)) : 0;
-        const handX = shellX + side * (type ? 15 : 29 - rest * 5) + (lead ? wave * 3 * side : 0);
-        const handY = shellY + (type ? 6 + 2.2 * typing : 1 + 1.8 * juggling) + 7 * rest -
-          (lead ? 11.8 * wave : 0) - (side > 0 ? workHammer * 7 : 0);
-        crabPincer(ctx, rig, side, shellX, y, handX, handY, Math.max(0, 1.6 * wave + juggling * 1.15 + pinching) * (1 - rest));
+        const reach = rig.icon ? 5 : 9.5;
+        const socketX = shellX + side * (rig.icon ? 18 : 21.5);
+        const socketY = shellY + (rig.icon ? -11 : -4) + rest * 2.5;
+        const twist = (type ? 1.98 + typing * 0.26 : rest * 0.9 + juggling * 0.34 + working * 0.25) -
+          (lead ? wave * 1.22 : 0) - (side > 0 ? workHammer * 0.75 : 0);
+        const handX = socketX + side * reach * Math.cos(twist);
+        const handY = socketY + reach * Math.sin(twist);
+        crabArm(ctx, rig, side, socketX, socketY, handX, handY);
         if (side > 0) rightHand = { x: handX, y: handY };
       }
       if (rig.prop && rig.prop !== "terminal" && (rest < 0.97 || ["headset", "builder"].includes(rig.prop))) {

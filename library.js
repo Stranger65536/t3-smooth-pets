@@ -61,6 +61,7 @@ if (typeof module === "object" && module.exports) module.exports = { sheetSize }
 
 function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
   if (pet.id === "archive-cursor") return calicoPlayer(canvas, pet);
+  if (typeof ICON_MORPHS !== "undefined" && Object.hasOwn(ICON_MORPHS, pet.id)) return iconMorphPlayer(canvas, pet);
   if (typeof CRAB_RIGS !== "undefined" && Object.hasOwn(CRAB_RIGS, pet.id)) return crabPlayer(canvas, pet);
   if (typeof MASCOT_ANATOMY !== "undefined" && Object.hasOwn(MASCOT_ANATOMY, pet.id)) {
     return anatomyPlayer(canvas, pet, fallback, onReady, fixtureImage);
@@ -114,10 +115,6 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       const special = { "card-ready": [7, 0], "card-catch": [4, 1], "card-offer": [3, 2],
         "crumb-look": [9, 0], "crumb-sniff": [8, 1], "crumb-hop": [4, 2] }[action];
       if (special) return { ...size, angles: [special], index: 0, count: 1 };
-      if (pet.id === "desk-codex" && action === "work") {
-        const display = still ? 0 : [0, 2, 3, 5][Math.floor(elapsed / 260) % 4];
-        return { ...size, row: 7, index: 0, count: 1, display };
-      }
       if (directional && action === "sleep") {
         return { ...size, angles: [directional.rest], index: 0, count: 1 };
       }
@@ -169,15 +166,6 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
     const sx = column * w;
     const sy = row * height;
     celContext.drawImage(image, sx, sy, w, height, -w * factor / 2, -height * factor, w * factor, height * factor);
-    if (frame.display) {
-      // Leave the hands and chassis anchored to the first work cel.
-      const top = Math.round(height * 0.43);
-      const h = Math.round(height * 0.61) - top;
-      const left = Math.round(w * 0.31);
-      const width = Math.round(w * 0.23);
-      celContext.drawImage(image, frame.display * w + left, sy + top, width, h,
-        (left - w / 2) * factor, (top - height) * factor, width * factor, h * factor);
-    }
     celContext.restore();
     ctx.save();
     if (dark) {
@@ -218,10 +206,6 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       const traveling = ["walk", "arrive", "retreat"].includes(action);
       const gait = traveling && Number.isFinite(distance) ? distance * 13 * profile.pace : elapsed;
       const target = rigPose(action, still ? 0 : action === "walk" ? gait : elapsed);
-      if (pet.id === "desk-codex" && action === "work") {
-        target.paw = 0.23;
-        target.tail = 0.06 + (still ? 0 : 0.06 * Math.sin(elapsed / 330));
-      }
       if (physics && !still && (action === "walk" || action === "retreat")) {
         Object.assign(target, mascotStride(physics, distance ?? elapsed / 20));
       } else if (traveling) {
@@ -253,8 +237,12 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
   };
 }
 
+function currentPetId(id) {
+  return id === "desk-codex" ? "archive-codex" : id;
+}
+
 function resolvePet(pets, assignments, key, driver = key, model = "") {
-  const choices = [assignments[key], assignments[driver]];
+  const choices = [assignments[key], assignments[driver]].map(currentPetId);
   for (const choice of choices) {
     if (choice === "none") return null;
     const pet = pets.find((candidate) => candidate.id === choice);
@@ -267,6 +255,5 @@ function resolvePet(pets, assignments, key, driver = key, model = "") {
     if (automatic) return automatic;
   }
   if (assignments.default === "none") return null;
-  return pets.find((pet) => pet.id === assignments.default) ?? pets.find((pet) => pet.id === "desk-dafeiyu") ?? COMPANIONS[0];
+  return pets.find((pet) => pet.id === currentPetId(assignments.default)) ?? pets.find((pet) => pet.id === "desk-dafeiyu") ?? COMPANIONS[0];
 }
-

@@ -16,7 +16,7 @@ let cues = sequence;
 let zero = 0;
 let clock;
 const replayPets = [...MASCOT_CATALOG, ...COMPANIONS];
-const lanes = ["desk-codex", "desk-clawd", "desk-moffy", "desk-dafeiyu"].map((id) => {
+const lanes = ["archive-codex", "desk-clawd", "desk-moffy", "desk-dafeiyu"].map((id) => {
   const section = document.createElement("section");
   section.className = "lane";
   const title = document.createElement("h2");
@@ -78,7 +78,7 @@ function draw(now, still) {
     if (cues === theatre) {
       const age = time - start;
       const performing = action === "theatrical acting" && !still;
-      const card = performing && lane.id === "desk-codex" ? taskCardBeat(age) : null;
+      const card = performing && lane.id === "archive-codex" ? taskCardBeat(age) : null;
       const crumb = performing && lane.id === "desk-clawd" ? crumbBeat(age) : null;
       lane.canvas.style.transform = `translateX(${18 * (crumb?.travel ?? 0)}px)`;
       lane.player?.set(card?.pose ?? crumb?.pose ?? (action === "work" ? "work" : "idle"), now);
