@@ -61,6 +61,10 @@ if (typeof module === "object" && module.exports) module.exports = { sheetSize }
 
 function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
   if (pet.id === "archive-cursor") return calicoPlayer(canvas, pet);
+  if (typeof CRAB_RIGS !== "undefined" && Object.hasOwn(CRAB_RIGS, pet.id)) return crabPlayer(canvas, pet);
+  if (typeof MASCOT_ANATOMY !== "undefined" && Object.hasOwn(MASCOT_ANATOMY, pet.id)) {
+    return anatomyPlayer(canvas, pet, fallback, onReady, fixtureImage);
+  }
   if (Object.hasOwn(CUTOUT_CREATURES, pet.id)) return creaturePlayer(canvas, pet);
   const document = canvas.ownerDocument;
   const image = fixtureImage ?? new document.defaultView.Image();
@@ -141,7 +145,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
     return { row: 0, count: 1, index: 0, columns: 1, w: image.naturalWidth, h: image.naturalHeight };
   }
 
-  function paintFrame(frame, index, pose, accent, feet) {
+  function paintFrame(frame, index, pose) {
     const cell = index % frame.count;
     const w = frame.w;
     const height = frame.h;
@@ -164,44 +168,15 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
     const [row, column] = frame.angles?.[cell] ?? [frame.row + Math.floor(cell / frame.columns), cell % frame.columns];
     const sx = column * w;
     const sy = row * height;
-    // Contiguous mesh strips keep the artist's silhouette. The upper strips
-    // follow gaze and the trailing strips follow the secondary body motion.
-    if (form === "emblem") {
-      celContext.drawImage(image, sx, sy, w, height, -w * factor / 2, -height * factor, w * factor, height * factor);
-    } else for (let band = 0; band < 8; band++) {
-      const low = Math.round(height * band / 8);
-      const high = Math.round(height * (band + 1) / 8);
-      const at = (band + 0.5) / 8;
-      const tail = directional ? Math.max(0, 1 - Math.abs(at - directional.bias) * 3) : Math.sin(Math.PI * at);
-      const bend = (accent.gaze * 2.5 + accent.drag + pose.lean * profile.body) * (1 - at) ** 2 +
-        pose.tail * profile.drag * tail * 1.4;
-      const y = (low - height) * factor;
-      // Neighboring mesh rows share a raster pixel. Blend the finished cel
-      // once so fractional transforms don't expose or brighten the joins.
-      const span = high - low + (band === 7 ? 0 : Math.ceil(0.85 / factor));
-      if (band >= 6 && feet) {
-        const half = Math.floor(w / 2);
-        const flex = band === 7 ? 1 : 0.42;
-        celContext.drawImage(image, sx, sy + low, half, span,
-          -w * factor / 2 + bend + feet[0].x * flex, y - feet[0].lift * flex, half * factor, span * factor);
-        celContext.drawImage(image, sx + half, sy + low, w - half, span,
-          (half - w / 2) * factor + bend + feet[1].x * flex, y - feet[1].lift * flex, (w - half) * factor, span * factor);
-      } else {
-        celContext.drawImage(image, sx, sy + low, w, span,
-          -w * factor / 2 + bend, y, w * factor, span * factor);
-      }
-      if (frame.display) {
-        // The work cels share a visor position, but some move the entire
-        // chassis. Replace only the opaque terminal interior, not the hands.
-        const top = Math.max(low, Math.round(height * 0.43));
-        const bottom = Math.min(low + span, Math.round(height * 0.61));
-        const left = Math.round(w * 0.31);
-        const width = Math.round(w * 0.23);
-        if (bottom > top) {
-          celContext.drawImage(image, frame.display * w + left, sy + top, width, bottom - top,
-            (left - w / 2) * factor + bend, (top - height) * factor, width * factor, (bottom - top) * factor);
-        }
-      }
+    celContext.drawImage(image, sx, sy, w, height, -w * factor / 2, -height * factor, w * factor, height * factor);
+    if (frame.display) {
+      // Leave the hands and chassis anchored to the first work cel.
+      const top = Math.round(height * 0.43);
+      const h = Math.round(height * 0.61) - top;
+      const left = Math.round(w * 0.31);
+      const width = Math.round(w * 0.23);
+      celContext.drawImage(image, frame.display * w + left, sy + top, width, h,
+        (left - w / 2) * factor, (top - height) * factor, width * factor, h * factor);
     }
     celContext.restore();
     ctx.save();
@@ -262,8 +237,6 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       const mix = still ? 1 : easeOut(elapsed / (action === "sleep" || from.recline ? 540 : profile.settle));
       visible = Object.fromEntries(poseKeys.map((key) => [key, from[key] + (target[key] - from[key]) * mix]));
       const frame = frames(time, still, traveling ? distance : undefined);
-      const feet = traveling && !legacy && !still && profile.foot >= 0.4 && Math.abs(heading) > 0.9
-        ? feetAt(Number.isFinite(distance) ? distance : elapsed / 20, profile.pace) : null;
       const index = frame.angles ? Math.round(frame.index) : Math.floor(frame.index);
       const expression = !frame.angles && expressions?.[action]?.[accent.beat];
       ctx.clearRect(0, 0, PET_WIDTH, PET_HEIGHT);
@@ -271,8 +244,8 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       ctx.globalAlpha = shadow;
       ellipse(ctx, 60, 90, 15 + shadow * 6, 2.2 + shadow * 0.6, "#171a3235");
       ctx.globalAlpha = 1;
-      if (expression && accent.amount >= 0.56) paintFrame({ ...frame, angles: [expression] }, 0, visible, accent, feet);
-      else paintFrame(frame, index, visible, accent, feet);
+      if (expression && accent.amount >= 0.56) paintFrame({ ...frame, angles: [expression] }, 0, visible);
+      else paintFrame(frame, index, visible);
       paintSleepLetters(ctx, time, still, visible.recline, heading < 0 ? -1 : 1);
       if (!still && effect) paintTheatricalAccent(ctx, effect, heading < 0 ? -1 : 1);
       painted = true;

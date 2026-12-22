@@ -59,6 +59,21 @@ function calicoJump(time) {
   return from.map((value, channel) => value + mix * (to[channel] - value));
 }
 
+function animalLeg(ctx, mount, joint, ankle, color, width) {
+  ctx.beginPath();
+  ctx.moveTo(...mount);
+  ctx.lineTo(...joint);
+  ctx.lineTo(...ankle);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = CALICO_INK;
+  ctx.lineWidth = width + 1.55;
+  ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+}
+
 function calicoPlayer(canvas, pet) {
   const ctx = canvas.getContext("2d");
   const art = calicoInk(canvas.ownerDocument.defaultView.Path2D);
@@ -84,7 +99,9 @@ function calicoPlayer(canvas, pet) {
       const dt = clampUnit((time - last) / 45);
       last = time;
       turn = still ? facing : turn + (facing - turn) * 0.46 * dt;
-      rear = still ? 0 : rear + (away - rear) * 0.40 * dt;
+      const turningAway = ["walk", "turn", "retreat"].includes(action);
+      rear = still ? 0 : rear + ((turningAway ? away : 0) - rear) * (turningAway ? 0.40 : 0.72) * dt;
+      const nape = clampUnit((rear - 0.74) / 0.26);
       const breath = still ? 0 : Math.sin(time / 420);
       const accent = act(action, time, still);
       const base = rigPose(action, age);
@@ -96,7 +113,19 @@ function calicoPlayer(canvas, pet) {
       const sleep = action === "sleep" ? 1 : 0;
       // Downstage greeting paw, near/far stride, tuck, then tail lag.
       const gesture = ["greet", "present", "high-five"].includes(action) ? base.paw : action === "work" ? base.paw * 0.44 : 0;
-      const steps = Array.from({ length: 4 }, (_, i) => travel && !still && !jump ? calicoStep(gait, i) : { x: 0, y: 0 });
+      const steps = Array.from({ length: 4 }, (_, i) => {
+        if (!jump) return travel && !still ? calicoStep(gait, i) : { x: 0, y: 0 };
+        const fore = i >= 2;
+        // The forelegs extend for the first landing contact, then the hips
+        // follow. Hind hocks fold under the belly shortly after take-off.
+        const airborne = clampUnit(-rise / 18);
+        const extendFore = easeOut((age - 356) / 140);
+        return {
+          x: airborne * (fore ? 3 + extendFore * 5 : -7),
+          y: airborne * (fore ? -7 + extendFore * 5 : -9) -
+            (fore ? 0 : 3 * Math.sin(Math.PI * clampUnit((age - 498) / 145))),
+        };
+      });
       const target = [rise, reach, press, sleep, Math.max(sleep, blink, base.eyes), gesture,
         (travel ? Math.sin(gait / 7) * 0.26 : base.tail) + breath * 0.07, accent.gaze + (action === "work" ? 0.65 : 0),
         ...steps.flatMap((foot) => [foot.x, foot.y])];
@@ -121,11 +150,24 @@ function calicoPlayer(canvas, pet) {
       function foot(i) {
         const fore = i >= 2;
         const far = i % 2 === 0;
+        const rootX = (fore ? 11 : -18) + (far ? -2 : 3) + extend * 0.15;
+        const rootY = -11 + lift + curl * 5 + squash * 2 - (far ? 3 : 0);
+        const gesture = fore && !far ? paw : 0;
+        const footX = (fore ? 16 : -15) + (far ? -5 : 5) + plants[i * 2] +
+          extend * (fore ? 0.43 : -0.28) + gesture * 4 + curl * (fore ? -9 : 11);
+        const footY = (far ? -4 : 0) + plants[i * 2 + 1] + (travel && !jump ? 0 : lift) -
+          11 * gesture - 7 * curl;
+        const joint = [
+          (rootX + footX) * 0.5 + (fore ? -4 - gesture * 3 : 7) * (1 + curl * 0.2),
+          rootY + (footY - rootY) * (fore ? 0.54 : 0.4),
+        ];
+        const color = far ? "#c9916c" : CALICO_CREAM;
         ctx.save();
-        ctx.translate((fore ? 16 : -15) + (far ? -5 : 5) + plants[i * 2] + extend * (fore ? 0.58 : -0.36),
-          (far ? -4 : 0) + plants[i * 2 + 1] + lift + (fore && !far ? -13 * paw : 0) - 7 * curl);
-        ctx.rotate((fore ? -extend : extend) * 0.045 - (fore && !far ? paw * 0.44 : 0) + curl * 0.65);
-        calicoPath(ctx, art.paw, far ? "#c9916c" : CALICO_CREAM);
+        animalLeg(ctx, [rootX, rootY], joint, [footX, footY - 2], color, fore ? 4.5 : 5.8);
+        ctx.translate(footX, footY);
+        ctx.rotate(gesture * -0.54 + curl * 0.38 + Math.min(0, plants[i * 2 + 1]) * 0.045);
+        ctx.scale(0.71, 0.62);
+        calicoPath(ctx, art.paw, color);
         ctx.restore();
       }
       foot(0);
@@ -146,7 +188,7 @@ function calicoPlayer(canvas, pet) {
       calicoPath(ctx, art.mask, CALICO_CREAM);
       calicoPath(ctx, art.crown, CALICO_GINGER, false);
       calicoPath(ctx, art.ears, CALICO_RUST, false);
-      ctx.globalAlpha = 1 - rear;
+      ctx.globalAlpha = 1;
       for (const x of [-9, 13]) {
         ellipse(ctx, x, 0, 3.5, Math.max(0.65, 4.15 * (1 - eyes)), CALICO_INK);
         if (eyes < 0.42) ellipse(ctx, x - 0.85, -1.25, 0.85, 1, "#fff9f1");
@@ -158,8 +200,8 @@ function calicoPlayer(canvas, pet) {
       ctx.beginPath();
       ctx.moveTo(-1, 8); ctx.quadraticCurveTo(1, 10, 3, 7.5); ctx.quadraticCurveTo(5, 10, 7, 8);
       ctx.stroke();
-      if (rear > 0.01) {
-        ctx.globalAlpha = rear;
+      if (nape > 0) {
+        ctx.globalAlpha = nape;
         calicoPath(ctx, art.nape, CALICO_GINGER);
         calicoPath(ctx, art.napePatch, CALICO_CREAM, false);
       }

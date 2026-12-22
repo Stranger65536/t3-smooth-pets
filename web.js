@@ -316,6 +316,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       const forms = [current.pet.form, current.actors[0]?.pet.form];
       const result = behave(time, frozen, { status: current.action, identity: current.identity, mascot: current.pet.id,
         options: { ...current.options, home: current.home, scale: current.scale }, partner: buddy, forms, seats,
+        mascots: [current.pet.id, current.actors[0]?.pet.id],
         menuOpen: Boolean(menu.current || greeting.current || cue || resetAmbient) });
       resetAmbient = false;
       function render(actor, pose, face, point, effect) {
@@ -365,7 +366,8 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         y: partnerSeat.y,
       };
       const safeMeeting = meeting && clearSegment(partnerSeat, meeting, partnerLayout) ? meeting : null;
-      const canTouch = contactForm(current.pet.form) && contactForm(current.actors[partnerIndex]?.pet.form);
+      const childPet = current.actors[partnerIndex]?.pet;
+      const canTouch = contactForm(current.pet.form, current.pet.id) && contactForm(childPet?.form, childPet?.id);
       const gesture = cue?.kind === "success" && safeMeeting
         ? !canTouch ? "bow" : actingSeed(cue.childId) % 2 === 1 ? "high-five" : "celebrate"
         : "celebrate";

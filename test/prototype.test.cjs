@@ -169,11 +169,14 @@ test("the shipped catalog declares all 44 assets and chooses one pet by default"
   const manifest = require("../plugin.json");
   const source = manifest.entries.web.map((entry) => fs.readFileSync(path.join(root, entry), "utf8")).join("\n");
   const host = { React: {}, register() {}, settings() {} };
-  const { catalog, companions, prefs, resolve, menu } = new Function("host", source +
-    "\nreturn { catalog: MASCOT_CATALOG, companions: COMPANIONS, prefs: preferencesOf, resolve: resolvePet, menu: petMenu };")(host);
+  const { catalog, companions, prefs, resolve, menu, anatomical } = new Function("host", source +
+    "\nreturn { catalog: MASCOT_CATALOG, companions: COMPANIONS, prefs: preferencesOf, resolve: resolvePet, menu: petMenu, " +
+    "anatomical: new Set(['archive-cursor', ...Object.keys(CRAB_RIGS), ...Object.keys(CUTOUT_CREATURES), ...Object.keys(MASCOT_ANATOMY)]) };")(host);
   assert.equal(catalog.length, 44);
   assert.deepEqual(catalog.map((pet) => pet.path), manifest.assets);
   assert.equal(new Set(catalog.map((pet) => pet.id)).size, 44);
+  assert.deepEqual(catalog.filter(({ id }) => !anatomical.has(id)).map(({ id }) => id),
+    ["desk-codex", "desk-moffy", "desk-dafeiyu"]);
   for (const file of manifest.assets) assert.ok(fs.statSync(path.join(root, file)).size > 0);
   assert.equal(prefs({ companion: true }).playmateEnabled, false);
   assert.equal(prefs({ playmateEnabled: true }).playmateEnabled, true);
@@ -227,6 +230,16 @@ test("Calico alternates planted paws, loads the pounce, then compresses on landi
   assert.ok(calicoJump(368)[0] < -20);
   assert.ok(calicoJump(552)[2] > 0.5);
   assert.deepEqual(calicoJump(760), [0, 0, 0]);
+});
+
+test("articulated chassis feet compensate stage travel during stance", () => {
+  const { anatomyStep } = require("../anatomy.js");
+  const planted = anatomyStep(2, 18, 0);
+  const carried = anatomyStep(6, 18, 0);
+  assert.equal(planted.y, 0);
+  assert.equal(carried.y, 0);
+  assert.ok(Math.abs(planted.x - carried.x - 4) < 0.0001);
+  assert.ok(anatomyStep(5, 18, 0.5).y < 0);
 });
 
 test("a pet right-click routes the actor and remains separate from the drag handle", () => {

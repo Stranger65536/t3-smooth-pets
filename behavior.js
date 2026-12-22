@@ -57,8 +57,9 @@ const PAIR_ACTIONS = [
   { pose: "hop", duration: 780, gap: 45 },
 ];
 
-function contactForm(form) {
-  return form !== "hover" && form !== "emblem";
+function contactForm(form, mascot) {
+  return !["hover", "emblem", "bird"].includes(form) &&
+    !["archive-hermes", "archive-roo", "archive-copilot", "archive-cline", "archive-trae"].includes(mascot);
 }
 
 function pairTargets(first, second, layout, halfGap) {
@@ -91,7 +92,7 @@ function createBehavior(placement) {
   let crumbIdleSince = null;
   let interactionRound = 0;
 
-  return function update(time, still, { status, options, partner, identity, mascot, forms = [], seats = [], menuOpen = false }) {
+  return function update(time, still, { status, options, partner, identity, mascot, forms = [], mascots = [], seats = [], menuOpen = false }) {
     const { layout, position, held } = placement;
     if (homeGeneration !== placement.generation || homeValue !== options.home) {
       homeGeneration = placement.generation;
@@ -100,7 +101,9 @@ function createBehavior(placement) {
     }
     const suspended = held || still || options.quiet || !home || !position || menuOpen;
     const changedActor = identity !== actorIdentity || mascot !== actorMascot;
-    if (changedActor) nextCrumb = time + 45_000;
+    const sleepDelay = options.sleepAfter * 1000;
+    const crumbIdleDelay = Math.min(45_000, Math.max(9_000, sleepDelay - CRUMB_DURATION - 2000));
+    if (changedActor) nextCrumb = time + crumbIdleDelay;
     if (suspended || status !== "idle" || changedActor) crumbIdleSince = null;
     if (!suspended && status === "idle") crumbIdleSince ??= time;
     if (generation !== placement.generation || changedActor || suspended || status !== "idle") {
@@ -109,7 +112,7 @@ function createBehavior(placement) {
       generation = placement.generation;
       idleSince = time;
       nextRoam = time + options.roamEvery * 1000;
-      nextSocial = time + options.socialEvery * 1000;
+      nextSocial = time + Math.min(options.socialEvery * 1000, Math.max(4_000, sleepDelay - 4_000));
       greetUntil = 0;
       hesitateUntil = 0;
       nextHomeAttempt = 0;
@@ -182,7 +185,7 @@ function createBehavior(placement) {
       return pose("sleep", "sleep");
     }
     if (partner && time >= nextSocial) {
-      const choices = forms.every(contactForm) ? PAIR_ACTIONS : PAIR_ACTIONS.slice(1);
+      const choices = forms.every((form, index) => contactForm(form, mascots[index])) ? PAIR_ACTIONS : PAIR_ACTIONS.slice(1);
       const pair = choices[interactionRound % choices.length];
       const targets = pairTargets(position, partner, layout, pair.gap * options.scale);
       nextSocial = time + options.socialEvery * 1000;
@@ -196,7 +199,8 @@ function createBehavior(placement) {
       }
     }
     if (partner && time < greetUntil) return pose("greet", "greet");
-    if (mascot === "desk-clawd" && !partner && !seats.length && time >= nextCrumb && time - crumbIdleSince >= 45_000) {
+    if (mascot === "desk-clawd" && !partner && !seats.length && time >= nextCrumb && time - crumbIdleSince >= crumbIdleDelay &&
+        time + CRUMB_DURATION < idleSince + sleepDelay) {
       const distance = face * 18 * options.scale;
       const target = { x: position.x + distance, y: position.y };
       nextCrumb = time + 61_000 + (direction > 0 ? 0 : 17_000);
