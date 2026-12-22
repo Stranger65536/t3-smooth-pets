@@ -10,6 +10,7 @@ const sequence = [
 const interruption = [[0, "walk"], [370, "turn"], [500, "work"],
   [605, "wait"], [780, "walk"], [1200, "arrive"], [1440, "recover"], [1990, "idle"]];
 const sustained = [[0, "idle"], [150000, "work"], [300000, "wait"], [450000, "sleep"]];
+const theatre = [[0, "idle"], [480, "theatrical acting"], [2680, "work"]];
 let cues = sequence;
 let zero = 0;
 let clock;
@@ -34,7 +35,7 @@ const lanes = ["desk-codex", "desk-clawd", "desk-moffy", "desk-dafeiyu"].map((id
   arena.append(canvas);
   section.append(title, arena);
   document.querySelector("#lanes").append(section);
-  const lane = { player: null, canvas, arena, serial: 0 };
+  const lane = { player: null, canvas, arena, serial: 0, id };
   async function load() {
     const revision = ++lane.serial;
     const pet = replayPets.find((item) => item.id === select.value);
@@ -44,6 +45,7 @@ const lanes = ["desk-codex", "desk-clawd", "desk-moffy", "desk-dafeiyu"].map((id
       await art.decode();
     }
     if (revision !== lane.serial) return;
+    lane.id = pet.id;
     const rig = createPetPlayer(canvas, "rig", pet.color, art ? undefined : makeActing(pet.id, motionProfile({ form: "animal" })));
     if (!art) canvas.dataset.petArt = pet.id;
     lane.player = art ? spritePlayer(canvas, pet, rig, null, art) : rig;
@@ -71,6 +73,17 @@ function draw(now, still) {
   const travel = cues === sustained ? 0 : outward - inward;
   if (output.value !== action) output.value = action;
   for (const lane of lanes) {
+    if (cues === theatre) {
+      const age = time - start;
+      const performing = action === "theatrical acting" && !still;
+      const card = performing && lane.id === "desk-codex" ? taskCardBeat(age) : null;
+      const crumb = performing && lane.id === "desk-clawd" ? crumbBeat(age) : null;
+      lane.canvas.style.transform = `translateX(${18 * (crumb?.travel ?? 0)}px)`;
+      lane.player?.set(card?.pose ?? crumb?.pose ?? (action === "work" ? "work" : "idle"), now);
+      lane.player?.frame(now, still, 1, crumb ? age * .04 : undefined, 0,
+        card ? { ...card, kind: "task-card" } : crumb && { kind: "crumb", age, travel: crumb.travel });
+      continue;
+    }
     const rear = cues === sequence && start === 13050 ? Math.min(1, (time - start) / 510) : 0;
     lane.canvas.style.transform = `translate(${still ? 0 : travel}px, ${still ? 0 : -16 * rear}px)`;
     const loopOffset = now - time;
@@ -86,6 +99,7 @@ function replay(next) {
 }
 document.querySelector("#replay").addEventListener("click", () => replay(sequence));
 document.querySelector("#interruption").addEventListener("click", () => replay(interruption));
+document.querySelector("#theatre").addEventListener("click", () => replay(theatre));
 document.querySelector("#sustained").addEventListener("click", () => replay(sustained));
 document.querySelector("#next-pose").addEventListener("click", () => {
   const elapsed = (clock.time - zero) % durationOf(cues);

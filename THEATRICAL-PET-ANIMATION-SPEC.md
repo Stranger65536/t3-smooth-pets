@@ -27,3 +27,5 @@ Quiet mode disables unsolicited antics and accent drawings. Reduced motion keeps
 - Identify preparation, main action, and settle without a label. Accents leave the face, controls, and cursor readable.
 - Verify idle antics do not immediately repeat, obscure a protected region, or replay on returning from Settings. Main and buddy should never compete for attention simultaneously.
 - Review original clip drawings and timing on Codex and Clawd first, then apply the same test to Moffy and Dafeiyu before catalog batches.
+
+The 0.5.7 review contains Codex’s delegation card and Clawd’s solo crumb hunt. The local production replay has a dedicated control to compare them at overlay size.

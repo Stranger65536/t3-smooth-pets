@@ -104,6 +104,9 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
     const frozen = still || action === "sleep";
     if (legacy) {
       const size = { columns: 8, w: image.naturalWidth / 8, h: image.naturalHeight / 11 };
+      const special = { "card-ready": [7, 0], "card-catch": [4, 1], "card-offer": [3, 2],
+        "crumb-look": [9, 0], "crumb-sniff": [8, 1], "crumb-hop": [4, 2] }[action];
+      if (special) return { ...size, angles: [special], index: 0, count: 1 };
       if (pet.id === "desk-codex" && action === "work") {
         const display = still ? 0 : [0, 2, 3, 5][Math.floor(elapsed / 260) % 4];
         return { ...size, row: 7, index: 0, count: 1, display };
@@ -213,7 +216,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       action = next;
       started = time;
     },
-    frame(time, still, facing = 1, distance, away = 0) {
+    frame(time, still, facing = 1, distance, away = 0, effect) {
       if (!image.complete) return;
       if (!image.naturalWidth || (legacy && (image.naturalWidth % 8 || image.naturalHeight % 11))) {
         fallback.frame(time, still);
@@ -257,6 +260,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       ctx.globalAlpha = 1;
       if (expression && accent.amount >= 0.56) paintFrame({ ...frame, angles: [expression] }, 0, visible, accent, feet);
       else paintFrame(frame, index, visible, accent, feet);
+      if (!still && effect) paintTheatricalAccent(ctx, effect, heading < 0 ? -1 : 1);
       painted = true;
     },
   };

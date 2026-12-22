@@ -260,7 +260,11 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
     let seats = [];
     let buddyAnchor;
     let suppressThrough = -1;
-    const suppress = () => { suppressThrough = document.defaultView.performance.now(); };
+    let resetAmbient = false;
+    const suppress = () => {
+      suppressThrough = document.defaultView.performance.now();
+      resetAmbient = true;
+    };
     document.addEventListener("visibilitychange", suppress);
     const clock = connectPetClock(root.ownerDocument, (time, still) => {
       const current = input.current;
@@ -303,12 +307,16 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       const buddy = buddyAnchor ?? buddySeat;
       const frozen = still || current.options.quiet;
       const now = root.ownerDocument.defaultView.performance.now();
-      const blocked = current.options.quiet || menu.current || placement.held;
+      const blocked = current.options.quiet || menu.current || greeting.current || placement.held ||
+        current.action === "wait" || current.action === "error";
       if (blocked) suppressThrough = now;
       const cue = blocked ? null : parentCue(current.cues, now, suppressThrough);
       const forms = [current.pet.form, current.actors[0]?.pet.form];
-      const result = behave(time, frozen, { status: current.action, identity: current.identity, options: { ...current.options, home: current.home, scale: current.scale }, partner: buddy, forms, seats, menuOpen: Boolean(menu.current || greeting.current || cue) });
-      function render(actor, pose, face, point) {
+      const result = behave(time, frozen, { status: current.action, identity: current.identity, mascot: current.pet.id,
+        options: { ...current.options, home: current.home, scale: current.scale }, partner: buddy, forms, seats,
+        menuOpen: Boolean(menu.current || greeting.current || cue || resetAmbient) });
+      resetAmbient = false;
+      function render(actor, pose, face, point, effect) {
         if (!actor) return;
         const waving = !menu.current && greeting.current?.id === actor.node.dataset.petActor;
         if (waving) pose = "greet";
@@ -330,7 +338,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         actor.lastPoint = point;
         actor.player.set(pose, time);
         actor.player.frame(time, still || (frozen && !waving && !previewing), face,
-          locomoting && !previewing ? actor.distance / actor.size : undefined, away);
+          locomoting && !previewing ? actor.distance / actor.size : undefined, away, previewing ? null : effect);
         actor.canvas.style.transform = `scaleX(${actor.sprite ? 1 : face})`;
         if (actor.node.dataset.petState !== pose) actor.node.dataset.petState = pose;
       }
@@ -360,7 +368,10 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         ? !canTouch ? "bow" : actingSeed(cue.childId) % 2 === 1 ? "high-five" : "celebrate"
         : "celebrate";
       const mainPose = cue?.kind === "success" ? parentStage?.marker || still ? gesture : "present" : CEREMONIES[cue?.kind]?.pose;
-      render(main, mainCue ? mainPose : result.main, partnerDirection, placement.position);
+      const card = mainCue && !frozen && cue.kind === "delegate" && current.pet.id === "desk-codex"
+        ? taskCardBeat(now - cue.at) : null;
+      render(main, card?.pose ?? (mainCue ? mainPose : result.main), partnerDirection,
+        placement.position, card ? { ...card, kind: "task-card" } : result.effect);
       current.actors.forEach((actor, index) => {
         const view = actorsById.get(actor.id);
         if (!view) return;

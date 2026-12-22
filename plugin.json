@@ -2,7 +2,7 @@
   "id": "t3-smooth-pets",
   "name": "T3 Smooth Pets",
   "description": "An animated window companion with a saved home.",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "apiVersion": 2,
   "permissions": [
     "ui"
@@ -13,6 +13,7 @@
       "placement.js",
       "acting.js",
       "choreography.js",
+      "theatrics.js",
       "behavior.js",
       "library.js",
       "catalog.js",

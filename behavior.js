@@ -85,9 +85,13 @@ function createBehavior(placement) {
   let homeValue;
   let homeGeneration;
   let actorIdentity;
+  let actorMascot;
+  let crumb = null;
+  let nextCrumb = 0;
+  let crumbIdleSince = null;
   let interactionRound = 0;
 
-  return function update(time, still, { status, options, partner, identity, forms = [], seats = [], menuOpen = false }) {
+  return function update(time, still, { status, options, partner, identity, mascot, forms = [], seats = [], menuOpen = false }) {
     const { layout, position, held } = placement;
     if (homeGeneration !== placement.generation || homeValue !== options.home) {
       homeGeneration = placement.generation;
@@ -95,8 +99,13 @@ function createBehavior(placement) {
       home = layout && !layout.unavailable && safePoint(homePoint(options.home, layout.bounds), layout.bounds, layout.obstacles, layout.body);
     }
     const suspended = held || still || options.quiet || !home || !position || menuOpen;
-    if (generation !== placement.generation || identity !== actorIdentity || suspended || status !== "idle") {
+    const changedActor = identity !== actorIdentity || mascot !== actorMascot;
+    if (changedActor) nextCrumb = time + 45_000;
+    if (suspended || status !== "idle" || changedActor) crumbIdleSince = null;
+    if (!suspended && status === "idle") crumbIdleSince ??= time;
+    if (generation !== placement.generation || changedActor || suspended || status !== "idle") {
       actorIdentity = identity;
+      actorMascot = mascot;
       generation = placement.generation;
       idleSince = time;
       nextRoam = time + options.roamEvery * 1000;
@@ -106,6 +115,7 @@ function createBehavior(placement) {
       nextHomeAttempt = 0;
       walk = null;
       encounter = null;
+      crumb = null;
     }
     const pose = (main, buddy = "idle", point = partner, buddyFace = -1) => ({ main, buddy, point, face, buddyFace });
     if (suspended || status !== "idle") {
@@ -117,6 +127,16 @@ function createBehavior(placement) {
       encounter = null;
       if (home.x !== position.x || home.y !== position.y) placement.move(home);
       return pose(time - idleSince >= options.sleepAfter * 1000 ? "sleep" : "idle");
+    }
+    if (crumb) {
+      const age = time - crumb.at;
+      const beat = crumbBeat(age);
+      if (beat) {
+        placement.move({ x: crumb.origin.x + crumb.distance * beat.travel, y: crumb.origin.y });
+        return { ...pose(beat.pose), effect: { kind: "crumb", age, travel: beat.travel } };
+      }
+      placement.move(crumb.origin);
+      crumb = null;
     }
     if (encounter && !partner) encounter = null;
     if (encounter) {
@@ -176,6 +196,15 @@ function createBehavior(placement) {
       }
     }
     if (partner && time < greetUntil) return pose("greet", "greet");
+    if (mascot === "desk-clawd" && !partner && !seats.length && time >= nextCrumb && time - crumbIdleSince >= 45_000) {
+      const distance = face * 18 * options.scale;
+      const target = { x: position.x + distance, y: position.y };
+      nextCrumb = time + 61_000 + (direction > 0 ? 0 : 17_000);
+      if (clearSegment(position, target, layout)) {
+        crumb = { at: time, origin: position, distance };
+        return { ...pose("crumb-look"), effect: { kind: "crumb", age: 0, travel: 0 } };
+      }
+    }
     if (time >= nextRoam) {
       nextRoam = time + options.roamEvery * 1000;
       const occupied = seats.map(({ x, y, body = BODY }) => ({

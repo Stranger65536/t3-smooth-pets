@@ -236,8 +236,8 @@ test("the native pet menu anchors beside the pet on either side of the window", 
   assert.deepEqual(menuPoint({ left: 140, right: 215, top: 120, bottom: 196 }, { ...view, innerWidth: 340 }, 180, 150), { x: 140, y: 204 });
 });
 const playback = new Function(
-  ["motion.js", "placement.js", "behavior.js"].map((file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8")).join("\n") +
-  "\nreturn { createBehavior, activeSubagents, clearSegment, layoutAtScale, safePoint };",
+  ["motion.js", "placement.js", "choreography.js", "theatrics.js", "behavior.js"].map((file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8")).join("\n") +
+  "\nreturn { createBehavior, activeSubagents, clearSegment, layoutAtScale, safePoint, taskCardBeat };",
 )();
 
 test("larger pets use scaled bounds and protected-control footprints", () => {
@@ -292,6 +292,61 @@ function behaviorFixture() {
   const input = { status: "idle", identity: "main", options: { home: { x: 0.4, y: 0.4 }, radius: 120, roamEvery: 2, sleepAfter: 8, socialEvery: 4, scale: 1 }, partner: null };
   return { placement, input, tick: (time, still = false) => behavior(time, still, input) };
 }
+
+test("Clawd’s crumb hunt returns to its origin, cools down, and yields to work", () => {
+  for (const interrupt of [false, true]) {
+    const { placement, input, tick } = behaviorFixture();
+    input.mascot = "desk-clawd";
+    input.options.roamEvery = 90;
+    input.options.sleepAfter = 180;
+    tick(0);
+    for (let now = 1000; now < 44000; now += 1000) {
+      placement.generation++;
+      tick(now);
+    }
+    assert.equal(tick(44900).effect, undefined);
+    assert.equal(tick(45000).main, "crumb-look");
+    assert.equal(tick(45950).main, "crumb-sniff");
+    assert.equal(placement.position.x, 258);
+    if (interrupt) {
+      input.status = "work";
+      assert.equal(tick(46000).effect, undefined);
+      assert.equal(placement.position.x, 258);
+      input.status = "idle";
+      assert.equal(tick(46400).effect, undefined);
+    } else {
+      assert.equal(tick(47200).effect, undefined);
+      assert.equal(placement.position.x, 240);
+      assert.equal(tick(47300).effect, undefined);
+    }
+  }
+});
+
+test("Codex’s task card moves through ready, catch, offer and expiry", () => {
+  const ready = playback.taskCardBeat(250);
+  const catching = playback.taskCardBeat(650);
+  const offer = playback.taskCardBeat(1100);
+  assert.equal(ready.pose, "card-ready");
+  assert.equal(catching.pose, "card-catch");
+  assert.equal(catching.caught, true);
+  assert.equal(offer.pose, "card-offer");
+  assert.ok(catching.y > ready.y && catching.y > offer.y);
+  assert.equal(playback.taskCardBeat(1380), null);
+});
+
+test("Clawd skips the crumb hunt in quiet mode or beside an obstructed approach", () => {
+  for (const quiet of [false, true]) {
+    const { placement, input, tick } = behaviorFixture();
+    input.mascot = "desk-clawd";
+    input.options.quiet = quiet;
+    input.options.sleepAfter = 180;
+    input.options.roamEvery = 90;
+    if (!quiet) placement.layout.obstacles.push({ left: 347, right: 390, top: 220, bottom: 270 });
+    tick(0);
+    assert.equal(tick(45000).effect, undefined);
+    assert.deepEqual(placement.position, { x: 240, y: 200 });
+  }
+});
 
 test("a roaming pet returns to its saved home to sleep and wakes immediately for work", () => {
   const { placement, input, tick } = behaviorFixture();

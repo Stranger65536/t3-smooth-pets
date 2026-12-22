@@ -96,6 +96,12 @@ function rigPose(action, elapsed) {
       return { ...POSE, lean: -6 * settle, stretch: 0.32 * settle, eyes: 0.55 * settle, ears: 0.26 * settle };
     }
     case "retreat": return { ...POSE, lean: -3, lift: -Math.abs(step) * 2, stride: step * 0.7 };
+    case "card-ready": return { ...POSE, lean: -3, lift: -1, paw: 0.35 };
+    case "card-catch": return { ...POSE, lean: 7, stretch: 0.36, paw: 0.6, eyes: 0.24 };
+    case "card-offer": return { ...POSE, lean: 5, lift: -2, paw: 0.94 };
+    case "crumb-look": return { ...POSE, lean: 3, lift: -2, stretch: -0.09 };
+    case "crumb-sniff": return { ...POSE, lean: 6, lift: 1, stretch: 0.18 + 0.025 * breath };
+    case "crumb-hop": return { ...POSE, lean: -4, lift: -9 * Math.sin(Math.PI * clampUnit(elapsed / 290)), stretch: -0.1 };
     default: return { ...POSE, lift: breath * 1.2, ears: breath * 0.035, tail: breath * 0.09 };
   }
 }
