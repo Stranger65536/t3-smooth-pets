@@ -339,9 +339,15 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
           away = awayFromViewer(dx, dy);
         }
         actor.lastPoint = point;
+        if (actor.pose !== pose) {
+          actor.pose = pose;
+          actor.poseAt = time;
+        }
+        const reduced = still || (frozen && !waving && !previewing);
+        const accent = reduced || previewing ? null : effect ?? landingAccent(actor.def, pose, time - actor.poseAt);
         actor.player.set(pose, time);
-        actor.player.frame(time, still || (frozen && !waving && !previewing), face,
-          locomoting && !previewing ? actor.distance / actor.size : undefined, away, previewing ? null : effect);
+        actor.player.frame(time, reduced, face,
+          locomoting && !previewing ? actor.distance / actor.size : undefined, away, accent);
         actor.canvas.style.transform = `scaleX(${actor.sprite ? 1 : face})`;
         if (actor.node.dataset.petState !== pose) actor.node.dataset.petState = pose;
       }
@@ -400,12 +406,13 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         return safeMeeting && cue?.kind === "success" && actor.event?.key === cue.key;
       }
       const marker = layers.current.querySelector("[data-pet-result]");
-      const markContact = mainCue && cue.kind === "success" && parentStage.marker && safeMeeting;
+      const markContact = mainCue && cue.kind === "success" && gesture === "high-five" && parentStage.contact > 0 && safeMeeting;
       marker.hidden = !markContact;
       if (markContact) {
         const x = (safeMeeting.x + placement.position.x) / 2 + PET_WIDTH * (current.scale + partnerSize) / 4;
         const y = safeMeeting.y + PET_HEIGHT * current.scale * 0.38;
-        marker.style.transform = `translate3d(${x}px,${y}px,0) rotate(45deg)`;
+        marker.style.opacity = String(parentStage.contact);
+        marker.style.transform = `translate3d(${x}px,${y}px,0) rotate(45deg) scale(${0.65 + 0.35 * parentStage.contact})`;
       }
       const clipped = current.actors.slice(seats.length).filter((actor) => actor.id !== "companion").length;
       const badge = layers.current.querySelector("[data-pet-overflow]");

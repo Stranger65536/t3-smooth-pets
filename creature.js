@@ -126,9 +126,13 @@ function paintWhaleSplash(ctx, age, entry) {
   if (age < 0 || age >= duration) return;
   const t = age / duration;
   ctx.save();
-  ctx.globalAlpha = (1 - t) * 0.83;
+  ctx.globalAlpha = poseWindow(t, 0, 0.14, 0.27, 1) * 0.83;
   const origin = entry ? 8 : -17;
-  ellipse(ctx, origin, 6, 4 + t * 24, 1.6 + t * 0.9, "#75b9dd");
+  ctx.beginPath();
+  ctx.ellipse(origin, 6, 4 + easeOut(t) * 24, 1.6 + t * 0.9, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = "#75b9dd";
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
   for (const [dx, height] of [[-20, 12], [-10, 18], [12, 20], [22, 10]]) {
     const y = 3 - height * 4 * t * (1 - t);
     ellipse(ctx, origin + dx * (0.22 + t), y, 1.5, 2.5 - t, "#a0dbed", dx * 0.025);
@@ -462,7 +466,7 @@ function creaturePlayer(canvas, pet) {
       const sleep = action === "sleep" ? 1 : 0;
       const blink = Math.max(sleep, base.eyes, still ? 0 : 1 - Math.abs(time % 3800 - 3520) / 110);
       const target = [lift, reach, compression, sleep, blink, base.paw, follow, step];
-      const blend = still ? 1 : easeOut(age / (sleep || from[3] > 0.05 ? 650 : 180));
+      const blend = still ? 1 : motionEase(age / (sleep || from[3] > 0.05 ? 650 : 180));
       visible = target.map((value, i) => from[i] + (value - from[i]) * blend);
       const [y, x, squash, rest, eye, signal, lag, stride] = visible;
       const side = yaw < 0 ? -1 : 1;

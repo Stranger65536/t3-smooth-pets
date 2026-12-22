@@ -100,7 +100,7 @@ function iconMorphPlayer(canvas, pet) {
         still || rest ? 0 : Math.sin(beat - 0.6) * (travel ? 0.20 : 0.052),
         still || rest ? 0 : travel ? -2.2 + Math.cos(beat) * 2.2 : 0.48 * pose.lift,
         !still && travel && ["archive-kimi", "extra-brand-icons-pi"].includes(pet.id) ? Math.sin(beat) : 0];
-      const mix = still ? 1 : easeOut(age / (rest || from[0] > 0.05 ? 620 : 250));
+      const mix = still ? 1 : motionEase(age / (rest || from[0] > 0.05 ? 620 : 250));
       shown = target.map((value, i) => from[i] + (value - from[i]) * mix);
       const [fold, bend, spring, wave, y, step] = shown;
       const shape = { rest: fold, bend, spring, wave, step };

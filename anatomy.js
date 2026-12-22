@@ -121,7 +121,7 @@ function anatomyPlayer(canvas, pet, fallback, onReady, fixtureImage) {
       const hop = !still && ["hop", "celebrate"].includes(action) ? pose.lift * (design.hover ? 0.30 : 0.39) : 0;
       const signal = rest ? 0 : pose.paw ?? 0;
       const target = [left.x, left.y, right.x, right.y, rest, bob + hop, signal, still ? 0 : Math.sin(phase - 0.7)];
-      const mix = still ? 1 : easeOut(elapsed / (rest || previous[4] > 0.05 ? 540 : 165));
+      const mix = still ? 1 : motionEase(elapsed / (rest || previous[4] > 0.05 ? 540 : 165));
       state = target.map((value, i) => previous[i] + (value - previous[i]) * mix);
       const [lx, ly, rx, ry, curl, lift, gesture, wave] = state;
       canvas.dataset.petArt = pet.id;

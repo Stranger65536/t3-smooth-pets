@@ -387,6 +387,18 @@ test("sleep rolls onto the side and animates four Zs, with a single still altern
   assert.ok(Math.abs(turns[0]) > Math.PI / 3);
 });
 
+test("hop separates anticipation, flight, and grounded landing", () => {
+  const load = rigPose("hop", 135);
+  const flight = rigPose("hop", 372);
+  const landing = rigPose("hop", 625);
+  assert.equal(load.lift, 0);
+  assert.ok(load.stretch > 0.18);
+  assert.ok(flight.lift < -12 && flight.stretch < 0);
+  assert.equal(landing.lift, 0);
+  assert.ok(landing.stretch > 0.24);
+  assert.equal(rigPose("hop", 780).stretch, 0);
+});
+
 test("Clawd skips the crumb hunt in quiet mode or beside an obstructed approach", () => {
   for (const quiet of [false, true]) {
     const { placement, input, tick } = behaviorFixture();

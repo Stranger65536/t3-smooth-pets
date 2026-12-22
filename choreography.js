@@ -107,21 +107,22 @@ function ceremonyAt(event, elapsed, direction, quiet) {
   const spec = CEREMONIES[event.kind];
   const phase = clampUnit(elapsed / spec.duration);
   const entry = event.kind === "join" || event.kind === "delegate";
-  const envelope = Math.sin(Math.PI * phase);
+  const envelope = poseWindow(phase, 0, 0.18, 0.57, 1);
   if (entry) {
     const arrival = clampUnit(phase / 0.6);
-    return { x: direction * 25 * (1 - easeOut(arrival)), opacity: clampUnit(phase * 6),
+    return { x: direction * 25 * (1 - motionEase(arrival)), opacity: motionEase(phase * 6),
       pose: phase < 0.4 ? "arrive" : phase < 0.82 ? "present" : null, marker: envelope };
   }
-  const exit = easeOut(clampUnit((phase - 0.54) / 0.46));
+  const exit = motionEase((phase - 0.54) / 0.46);
   if (event.kind === "success") {
-    const approach = easeOut(clampUnit(phase / 0.24));
-    const release = easeOut(clampUnit((phase - 0.68) / 0.32));
+    const approach = motionEase(phase / 0.24);
+    const release = motionEase((phase - 0.68) / 0.32);
     return {
       x: direction * 24 * release,
       opacity: 1 - release,
       pose: phase < 0.24 ? "arrive" : phase < 0.68 ? "celebrate" : "retreat",
       marker: phase >= 0.24 && phase < 0.68 ? 1 : 0,
+      contact: poseWindow(phase, 0.39, 0.42, 0.445, 0.54),
       approach: approach * (1 - release),
     };
   }

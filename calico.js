@@ -153,7 +153,7 @@ function calicoPlayer(canvas, pet) {
       const target = [rise, reach, press, sleep, Math.max(sleep, blink, base.eyes), gesture,
         (travel ? Math.sin(gait / 7) * 0.26 : base.tail) + breath * 0.07, accent.gaze + (action === "work" ? 0.65 : 0),
         ...steps.flatMap((foot) => [foot.x, foot.y])];
-      const mix = still ? 1 : easeOut(age / (sleep || from[3] > 0.08 ? 650 : 155));
+      const mix = still ? 1 : motionEase(age / (sleep || from[3] > 0.08 ? 650 : 155));
       shown = target.map((value, i) => from[i] + (value - from[i]) * mix);
       const [lift, extend, squash, curl, eyes, paw, tail, gaze, ...plants] = shown;
       const side = turn < 0 ? -1 : 1;

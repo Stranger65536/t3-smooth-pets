@@ -6,6 +6,25 @@ const POSE = { lift: 0, lean: 0, stretch: 0, ears: 0, stride: 0, paw: 0, eyes: 0
 const poseKeys = Object.keys(POSE);
 const clampUnit = (value) => Math.min(1, Math.max(0, value));
 const easeOut = (value) => 1 - (1 - clampUnit(value)) ** 3;
+function motionEase(value) {
+  const t = clampUnit(value);
+  return t * t * t * (t * (t * 6 - 15) + 10);
+}
+
+function poseWindow(time, start, reach, release, end) {
+  return motionEase((time - start) / (reach - start)) * (1 - motionEase((time - release) / (end - release)));
+}
+
+function flightPose(time, duration, height) {
+  const takeoff = duration * 0.24;
+  const touchdown = duration * 0.72;
+  const air = clampUnit((time - takeoff) / (touchdown - takeoff));
+  const heightRatio = 4 * air * (1 - air);
+  const load = poseWindow(time, 0, takeoff * 0.64, takeoff * 0.76, takeoff);
+  const ground = poseWindow(time, touchdown, touchdown + duration * 0.07, touchdown + duration * 0.10, duration);
+  return { air: heightRatio, lift: heightRatio ? -height * heightRatio : 0,
+    stretch: 0.23 * load + 0.32 * ground - 0.12 * heightRatio };
+}
 
 function ellipse(context, x, y, rx, ry, fill, rotation = 0) {
   context.beginPath();
@@ -29,11 +48,12 @@ function sleepTransform(context, pose, side = 1, wide = false, physics) {
 }
 
 function sleepLetters(time, still, settle) {
-  if (settle < 0.64) return [];
+  if (settle < 0.56) return [];
   if (still) return [{ rise: 0.25, size: 6, opacity: 0.78 }];
   return [0, 1, 2, 3].map((index) => {
     const phase = ((time + index * 480) % 1920) / 1920;
-    return { rise: phase, size: 4 + phase * 4, opacity: Math.sin(Math.PI * phase) * settle };
+    return { rise: easeOut(phase), size: 4 + motionEase(phase) * 4,
+      opacity: poseWindow(phase, 0, 0.23, 0.56, 1) * motionEase((settle - 0.56) / 0.44) };
   });
 }
 
@@ -110,42 +130,55 @@ function rigPose(action, elapsed) {
   const step = Math.sin(elapsed / 66);
   const breath = Math.sin(elapsed / 330);
   switch (action) {
-    case "walk": return { ...POSE, lift: -Math.abs(step) * 3, lean: 4, stride: step, tail: step * 0.23 };
-    case "turn": return { ...POSE, lift: -1, lean: 1, ears: -0.20, tail: 0.18 };
-    case "work": return { ...POSE, lean: 5, ears: -0.16, paw: 0.23 + 0.08 * step, tail: 0.06 };
-    case "wait": return { ...POSE, lift: -1, ears: -0.24, tail: breath * 0.1 };
+    case "walk": return { ...POSE, lift: -step * step * 3, lean: 4, stride: step, ears: -0.08 * Math.sin((elapsed - 42) / 66),
+      tail: Math.sin((elapsed - 51) / 66) * 0.23 };
+    case "turn": {
+      const bank = poseWindow(elapsed, 0, 90, 140, 260);
+      return { ...POSE, lift: -bank, lean: bank * 2, ears: -0.23 * bank, tail: 0.3 * poseWindow(elapsed, 34, 120, 166, 310) };
+    }
+    case "work": {
+      const press = poseWindow(elapsed % 690, 35, 145, 235, 386);
+      return { ...POSE, lean: 3 + press * 2, ears: -0.10 - press * 0.04, paw: 0.16 + 0.17 * press, tail: 0.06 };
+    }
+    case "wait": return { ...POSE, lift: -0.75 + breath * 0.33, ears: -0.20, tail: breath * 0.07 };
     case "sleep": return { ...POSE, stretch: 0.47 + breath * 0.12, ears: 0.28, eyes: 1, tail: -0.32, recline: 1 };
-    case "greet": return { ...POSE, lift: -2, paw: 0.78 + step * 0.18, tail: step * 0.28 };
-    case "high-five": return { ...POSE, lift: -3, lean: 3, paw: 1.12 * Math.sin(Math.PI * clampUnit(elapsed / 640)) };
+    case "greet": {
+      const reach = poseWindow(elapsed, 0, 170, 465, 700);
+      return { ...POSE, lift: -2 * reach, paw: reach * (0.79 + step * 0.13), tail: step * 0.25 * reach };
+    }
+    case "high-five": {
+      const reach = poseWindow(elapsed, 65, 303, 335, 640);
+      const windup = poseWindow(elapsed, 0, 75, 105, 210);
+      return { ...POSE, lift: -3 * reach, lean: 3 * reach - 2 * windup, stretch: 0.11 * windup, paw: 1.12 * reach };
+    }
     case "bow": {
-      const dip = Math.sin(Math.PI * clampUnit(elapsed / 820)) ** 2;
+      const dip = poseWindow(elapsed, 55, 285, 412, 820);
       return { ...POSE, lean: 8 * dip, stretch: 0.42 * dip, ears: 0.34 * dip, eyes: 0.68 * dip, tail: -0.5 * dip };
     }
     case "hop": {
-      const phase = clampUnit(elapsed / 780);
-      const flight = Math.sin(Math.PI * clampUnit((phase - 0.18) / 0.62));
-      const squash = 0.24 * (Math.sin(Math.PI * clampUnit(phase / 0.18)) + Math.sin(Math.PI * clampUnit((phase - 0.8) / 0.2)));
-      return { ...POSE, lift: -14 * flight, stretch: squash - 0.09 * flight, ears: -0.22 * flight, paw: 0.37 * flight, tail: 0.34 * flight };
+      const hop = flightPose(elapsed, 780, 14);
+      return { ...POSE, lift: hop.lift, stretch: hop.stretch, ears: -0.22 * hop.air, paw: 0.37 * hop.air, tail: 0.34 * hop.air };
     }
     case "error": return { ...POSE, lean: -3, stretch: 0.29, eyes: 0.6, ears: 0.2 };
     case "arrive": {
-      const phase = clampUnit(elapsed / 520);
-      return { ...POSE, lift: -11 * Math.sin(Math.PI * phase), stretch: 0.28 * Math.sin(Math.PI * clampUnit((phase - 0.65) / 0.35)), lean: 6 * (1 - easeOut(phase)) };
+      const arrival = flightPose(elapsed, 520, 10);
+      return { ...POSE, lift: arrival.lift, stretch: arrival.stretch, lean: 6 * arrival.air, tail: -0.18 * arrival.air };
     }
     case "present": {
-      const signal = Math.sin(Math.PI * clampUnit(elapsed / 780));
+      const signal = poseWindow(elapsed, 55, 280, 455, 780);
       return { ...POSE, lean: 7 * signal, paw: 0.94 * signal, lift: -2 * signal, tail: -0.32 * signal };
     }
     case "celebrate": {
-      const phase = clampUnit(elapsed / 940);
-      const rebound = Math.abs(Math.sin(2 * Math.PI * phase));
-      return { ...POSE, lift: -11 * rebound * (1 - phase * 0.35), paw: 0.95 * Math.sin(Math.PI * phase), tail: 0.6 * rebound };
+      const first = flightPose(elapsed, 545, 11);
+      const second = flightPose(elapsed - 518, 422, 5.7);
+      return { ...POSE, lift: first.lift + second.lift, stretch: first.stretch + second.stretch,
+        paw: 0.95 * poseWindow(elapsed, 70, 245, 565, 940), tail: 0.51 * first.air + 0.24 * second.air };
     }
     case "recover": {
-      const settle = easeOut(elapsed / 400);
-      return { ...POSE, lean: -6 * settle, stretch: 0.32 * settle, eyes: 0.55 * settle, ears: 0.26 * settle };
+      const recoil = poseWindow(elapsed, 0, 116, 214, 660);
+      return { ...POSE, lean: -6 * recoil, stretch: 0.32 * recoil, eyes: 0.55 * recoil, ears: 0.26 * recoil };
     }
-    case "retreat": return { ...POSE, lean: -3, lift: -Math.abs(step) * 2, stride: step * 0.7 };
+    case "retreat": return { ...POSE, lean: -3, lift: -step * step * 2, stride: step * 0.7, tail: 0.18 * Math.sin((elapsed - 53) / 66) };
     case "card-ready": return { ...POSE, lean: -3, lift: -1, paw: 0.35 };
     case "card-catch": return { ...POSE, lean: 7, stretch: 0.36, paw: 0.6, eyes: 0.24 };
     case "card-offer": return { ...POSE, lean: 5, lift: -2, paw: 0.94 };
@@ -231,7 +264,7 @@ function createPetPlayer(canvas, kind, color = "orange", perform, displayScale =
     drawKey = "";
   }
 
-  function frame(time, still = false, facing, distance) {
+  function frame(time, still = false, facing, distance, away, effect) {
     const elapsed = Math.max(0, time - started);
     if (!isFramed) {
       const gait = action === "walk" && Number.isFinite(distance) ? distance * 13 : elapsed;
@@ -246,10 +279,11 @@ function createPetPlayer(canvas, kind, color = "orange", perform, displayScale =
         target.stretch += accent.stretch;
         target.ears += accent.drag * 0.07;
       }
-      const blend = still ? 1 : easeOut(elapsed / (action === "sleep" || from.recline ? 540 : 170));
+      const blend = still ? 1 : motionEase(elapsed / (action === "sleep" || from.recline ? 540 : 170));
       visible = Object.fromEntries(poseKeys.map((key) => [key, from[key] + (target[key] - from[key]) * blend]));
       paintPet(context, visible, color, physics);
       paintSleepLetters(context, time, still, visible.recline, 1, facing < 0);
+      if (!still && effect && typeof paintTheatricalAccent === "function") paintTheatricalAccent(context, effect, 1);
       return;
     }
 

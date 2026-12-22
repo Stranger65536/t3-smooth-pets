@@ -243,13 +243,13 @@ function crabPlayer(canvas, pet) {
       const saluting = ["greet", "high-five", "present"].includes(action);
       const wrist = saluting ? still ? 0.35 : base.paw : action === "crumb-look" ? 0.4 : 0;
       const targets = [lift, sleep, wrist];
-      const mix = still ? 1 : easeOut(age / (sleep || previous[1] > 0.02 ? 530 : 155));
+      const mix = still ? 1 : motionEase(age / (sleep || previous[1] > 0.02 ? 530 : 155));
       visible = targets.map((value, i) => previous[i] + (value - previous[i]) * mix);
       const [rise, rest, wave] = visible;
       const busy = action === "work" || action === "idle";
       const propTime = still || rest > 0.12 ? 0 : time;
-      const groove = rig.prop === "headset" && !still && busy ? (1 + Math.sin(time / 150)) / 2 : 0;
-      const workHammer = rig.prop === "builder" && !still && busy ? (1 - Math.cos(time / 146)) ** 2 / 4 : 0;
+      const groove = rig.prop === "headset" && !still && busy ? poseWindow(time % 580, 0, 96, 144, 505) : 0;
+      const workHammer = rig.prop === "builder" && !still && busy ? poseWindow(time % 910, 90, 354, 380, 520) : 0;
       const shellX = 60 + heading * (travel ? 1.5 : 0.6) + accent + groove * 1.1;
       const shellY = (rig.icon ? 68 : rig.lobster ? 58 : 73) + rise + rest * 5 + breath * (rest ? 0.55 : 0.31) + groove * 0.55;
       const y = shellY + rest * 0.9;

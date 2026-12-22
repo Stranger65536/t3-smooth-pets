@@ -218,7 +218,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       target.lift += accent.lift;
       target.lean += accent.lean;
       target.stretch += accent.stretch;
-      const mix = still ? 1 : easeOut(elapsed / (action === "sleep" || from.recline ? 540 : profile.settle));
+      const mix = still ? 1 : motionEase(elapsed / (action === "sleep" || from.recline ? 540 : profile.settle));
       visible = Object.fromEntries(poseKeys.map((key) => [key, from[key] + (target[key] - from[key]) * mix]));
       const frame = frames(time, still, traveling ? distance : undefined);
       const index = frame.angles ? Math.round(frame.index) : Math.floor(frame.index);
