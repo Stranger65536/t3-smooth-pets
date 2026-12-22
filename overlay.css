@@ -22,15 +22,9 @@
   text-align: center;
 }
 
-.smooth-pets-overlay canvas {
-  display: block;
-  width: 120px;
-  height: 100px;
-}
-
 .smooth-pets-hit {
   position: absolute;
-  inset: 12px 21px 12px 24px;
+  inset: 12% 17.5% 12% 20%;
   pointer-events: auto;
   cursor: grab;
 }
@@ -67,15 +61,12 @@ body:has([role="dialog"][aria-modal="true"]:not([data-app-modal]), dialog:modal,
   left: 0;
 }
 
-.smooth-pets-layer canvas {
-  display: block;
-  width: 120px;
-  height: 100px;
-}
-
 .smooth-pets-layer canvas,
 .smooth-pets-overlay canvas {
-  transform-origin: 50% 88%;
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 51.25% 88%;
 }
 
 .smooth-pets-tag,

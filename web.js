@@ -3,7 +3,7 @@
 const { useLayoutEffect, useRef, useState } = host.React;
 const h = host.h;
 const EMPTY = Object.freeze([]);
-const PREFS = Object.freeze({ quiet: false, pinned: false, hidden: false, playmateEnabled: false, buddyPet: "", visibleSubagents: 0, scale: 1, ...AMBIENT });
+const PREFS = Object.freeze({ quiet: false, pinned: false, hidden: false, playmateEnabled: false, buddyPet: "", visibleSubagents: 0, scale: 1, subagentScale: 0.8, ...AMBIENT });
 const ASSIGNMENTS = Object.freeze({});
 const MAIN_HOME_KEY = "main-home";
 
@@ -17,7 +17,8 @@ function preferencesOf(value) {
     playmateEnabled: value?.playmateEnabled === true,
     buddyPet: typeof value?.buddyPet === "string" ? value.buddyPet : "",
     visibleSubagents: Math.round(range("visibleSubagents", 0, 10)),
-    scale: range("scale", 0.65, 1),
+    scale: range("scale", 0.65, 2),
+    subagentScale: range("subagentScale", 0.4, 2),
     radius: range("radius", 40, 220),
     sleepAfter: range("sleepAfter", 5, 180),
     roamEvery: range("roamEvery", 1, 90),
@@ -79,17 +80,40 @@ function useCast(chat, quiet, limit, pets, assignments) {
   return { ...cast, cues };
 }
 
-function seatsNear(home, layout, count, radius) {
+function actorScale(id, options) {
+  return id === "main" || id === "companion" ? options.scale : options.subagentScale;
+}
+
+function seatsNear(home, layout, actors, options) {
   const seats = [];
   const offsets = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1],[-2,0],[2,0],[-2,-1],[2,-1]];
   if (!home || !layout || layout.unavailable) return seats;
-  for (const [x, y] of offsets) {
-    const goal = { x: home.x + x * Math.max(100, radius), y: home.y + y * 96 };
-    const seat = safePoint(goal, layout.bounds, layout.obstacles);
-    if (seat && [home, ...seats].every((other) => Math.abs(other.x - seat.x) >= 86 || Math.abs(other.y - seat.y) >= 77)) {
-      seats.push(seat);
-      if (seats.length === count) break;
+  const occupants = [{ ...home, body: layout.body }];
+  const stride = Math.max(options.scale, ...actors.map((actor) => actorScale(actor.id, options)));
+  for (const actor of actors) {
+    const scale = actorScale(actor.id, options);
+    const seatLayout = layoutAtScale(layout, scale);
+    if (seatLayout.unavailable) break;
+    const obstacles = [...seatLayout.obstacles, ...occupants.map(({ x, y, body }) => ({
+      left: x + body.left - 9, right: x + body.right + 9,
+      top: y + body.top - 9, bottom: y + body.bottom + 9,
+    }))];
+    const centerX = PET_WIDTH * (options.scale - scale) / 2;
+    const feetY = BODY.bottom * (options.scale - scale);
+    let placed;
+    for (const [x, y] of offsets) {
+      const goal = {
+        x: home.x + centerX + x * Math.max(100 * stride, options.radius),
+        y: home.y + feetY + y * 96 * stride,
+      };
+      const seat = safePoint(goal, seatLayout.bounds, obstacles, seatLayout.body);
+      if (!seat) continue;
+      placed = { ...seat, body: seatLayout.body };
+      break;
     }
+    if (!placed) break;
+    seats.push(placed);
+    occupants.push(placed);
   }
   return seats;
 }
@@ -182,8 +206,9 @@ function observePetMenu(document, rect, pets, preview) {
   };
 }
 
-function Actor({ id, extra, label, openMenu, greet }) {
-  return h("div", { "data-pet-actor": id, className: extra ? "smooth-pets-actor" : undefined },
+function Actor({ id, extra, label, openMenu, greet, scale = 1 }) {
+  return h("div", { "data-pet-actor": id, className: extra ? "smooth-pets-actor" : undefined,
+    style: { width: PET_WIDTH * scale, height: PET_HEIGHT * scale } },
     h("canvas", { width: PET_WIDTH, height: PET_HEIGHT, "aria-hidden": true }),
     h("span", { className: "smooth-pets-hit", "data-pet-hit": id, tabIndex: extra ? 0 : undefined,
       "aria-label": extra ? `${label ?? "Companion"} pet menu` : undefined,
@@ -210,12 +235,14 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
   const menu = useRef(null);
   const [temporary, setTemporary] = useState(null);
   const [saveError, setSaveError] = useState(false);
+  const mainScale = useRef(scale);
   const action = actionForChat(chat);
 
   useLayoutEffect(() => {
     saved.current = home;
+    mainScale.current = scale;
     scene.current?.placement.refresh();
-  }, [home]);
+  }, [home, scale]);
   useLayoutEffect(() => {
     let active = true;
     const root = element.current;
@@ -225,7 +252,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       saved.current = point;
       setSaveError(false);
       host.storage.set(MAIN_HOME_KEY, point).catch(() => { if (active && saved.current === point) setSaveError(true); });
-    }, () => scene.current?.clock.redraw(), () => Boolean(menu.current), inSettings);
+    }, () => scene.current?.clock.redraw(), () => Boolean(menu.current), inSettings, () => mainScale.current);
     const behave = createBehavior(placement);
     let activeInput;
     let actorsById = new Map();
@@ -245,14 +272,15 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
           const id = node.dataset.petActor;
           const def = id === "main" ? current.pet : current.actors.find((actor) => actor.id === id)?.pet;
           if (!def) continue;
+          const size = actorScale(id, current.options);
           const previous = actorsById.get(id);
-          if (previous?.node === node && previous.def === def) next.set(id, previous);
+          if (previous?.node === node && previous.def === def && previous.size === size) next.set(id, previous);
           else {
             const canvas = node.querySelector("canvas");
             const sprite = Boolean(def.data || def.path);
-            const rig = createPetPlayer(canvas, "rig", def.color, sprite ? undefined : makeActing(def.id, motionProfile({ form: "animal" })));
+            const rig = createPetPlayer(canvas, "rig", def.color, sprite ? undefined : makeActing(def.id, motionProfile({ form: "animal" })), size);
             if (!sprite) canvas.dataset.petArt = def.id;
-            next.set(id, { node, canvas, def, sprite, player: sprite ? spritePlayer(canvas, def, rig, () => scene.current?.clock.redraw()) : rig,
+            next.set(id, { node, canvas, def, sprite, size, player: sprite ? spritePlayer(canvas, def, rig, () => scene.current?.clock.redraw()) : rig,
               distance: 0, lastPoint: null });
           }
         }
@@ -264,8 +292,8 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       const layout = placement.layout;
       if (cachedGeneration !== placement.generation) {
         cachedGeneration = placement.generation;
-        const anchor = layout && safePoint(homePoint(current.home, layout.bounds), layout.bounds, layout.obstacles);
-        seats = current.actors.length ? seatsNear(anchor, layout, current.actors.length, current.options.radius) : [];
+        const anchor = layout && safePoint(homePoint(current.home, layout.bounds), layout.bounds, layout.obstacles, layout.body);
+        seats = current.actors.length ? seatsNear(anchor, layout, current.actors, current.options) : [];
       }
       const buddySeat = current.actors[0]?.id === "companion" ? seats[0] : null;
       if ((menu.current || greeting.current) && buddySeat && !buddyAnchor) {
@@ -302,8 +330,8 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         actor.lastPoint = point;
         actor.player.set(pose, time);
         actor.player.frame(time, still || (frozen && !waving && !previewing), face,
-          locomoting && !previewing ? actor.distance / current.scale : undefined, away);
-        actor.canvas.style.transform = `scale(${(actor.sprite ? 1 : face) * current.scale},${current.scale})`;
+          locomoting && !previewing ? actor.distance / actor.size : undefined, away);
+        actor.canvas.style.transform = `scaleX(${actor.sprite ? 1 : face})`;
         if (actor.node.dataset.petState !== pose) actor.node.dataset.petState = pose;
       }
       const ceremony = root.querySelector("[data-pet-ceremony]");
@@ -314,13 +342,19 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       if (text && ceremony.textContent !== text) ceremony.textContent = text;
       const partnerIndex = mainCue ? current.actors.findIndex((actor) => actor.event?.key === cue.key) : -1;
       const partnerSeat = partnerIndex < 0 ? null : seats[partnerIndex];
+      const partnerSize = partnerIndex < 0 ? current.scale : actorScale(current.actors[partnerIndex].id, current.options);
+      const partnerLayout = partnerSeat ? layoutAtScale(layout, partnerSize) : null;
       const partnerDirection = partnerSeat && placement.position
         ? Math.sign(partnerSeat.x - placement.position.x) || 1 : result.face;
       const parentStage = mainCue ? ceremonyAt(cue, now - cue.at, partnerDirection, false) : null;
       const canMeet = partnerSeat && placement.position &&
-        Math.abs(partnerSeat.y - placement.position.y) < 20 && !current.options.pinned && !still;
-      const meeting = canMeet && { x: placement.position.x + partnerDirection * 67 * current.scale, y: partnerSeat.y };
-      const safeMeeting = meeting && clearSegment(partnerSeat, meeting, layout) ? meeting : null;
+        Math.abs(partnerSeat.y + BODY.bottom * partnerSize - placement.position.y - BODY.bottom * current.scale) < 20 &&
+        !current.options.pinned && !still;
+      const meeting = canMeet && {
+        x: placement.position.x + PET_WIDTH * (current.scale - partnerSize) / 2 + partnerDirection * 67 * (current.scale + partnerSize) / 2,
+        y: partnerSeat.y,
+      };
+      const safeMeeting = meeting && clearSegment(partnerSeat, meeting, partnerLayout) ? meeting : null;
       const canTouch = contactForm(current.pet.form) && contactForm(current.actors[partnerIndex]?.pet.form);
       const gesture = cue?.kind === "success" && safeMeeting
         ? !canTouch ? "bow" : actingSeed(cue.childId) % 2 === 1 ? "high-five" : "celebrate"
@@ -340,7 +374,8 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
           current.action === "wait" || current.action === "error");
         const goal = goodMeeting(actor) ? safeMeeting : point;
         const shifted = { x: point.x + stage.x + (goal.x - point.x) * (stage.approach ?? 0), y: point.y };
-        const shown = shifted.x !== point.x && clearSegment(point, shifted, layout) ? shifted : point;
+        const actorLayout = view.size === current.scale ? layout : layoutAtScale(layout, view.size);
+        const shown = shifted.x !== point.x && clearSegment(point, shifted, actorLayout) ? shifted : point;
         const pose = actor.id === "companion" ? result.buddy : stage.marker && goodMeeting(actor) ? gesture : stage.pose ?? actor.action;
         view.node.style.transform = `translate3d(${shown.x}px,${shown.y}px,0)`;
         view.node.style.opacity = String(stage.opacity);
@@ -353,7 +388,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       const markContact = mainCue && cue.kind === "success" && parentStage.marker && safeMeeting;
       marker.hidden = !markContact;
       if (markContact) {
-        const x = (safeMeeting.x + placement.position.x) / 2 + PET_WIDTH * current.scale / 2;
+        const x = (safeMeeting.x + placement.position.x) / 2 + PET_WIDTH * (current.scale + partnerSize) / 4;
         const y = safeMeeting.y + PET_HEIGHT * current.scale * 0.38;
         marker.style.transform = `translate3d(${x}px,${y}px,0) rotate(45deg)`;
       }
@@ -365,7 +400,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         badge.dataset.count = count;
         badge.textContent = `+${count}`;
       }
-      if (!badge.hidden) badge.style.transform = `translate3d(${placement.position.x + 90}px,${placement.position.y + 69}px,0)`;
+      if (!badge.hidden) badge.style.transform = `translate3d(${placement.position.x + 90 * current.scale}px,${placement.position.y + 69 * current.scale}px,0)`;
     });
     let settingsHidden = false;
     function syncSettings() {
@@ -469,13 +504,14 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
           greet("main");
         }
       } },
-      h(Actor, { id: "main", openMenu, greet }),
+      h(Actor, { id: "main", openMenu, greet, scale }),
       h("span", { "data-pet-ceremony": "", className: "smooth-pets-ceremony", hidden: true }),
       action !== "idle" && h("span", { className: "smooth-pets-tag" }, { work: "Working", wait: "Waiting", error: "Error", present: "Starting" }[action]),
       saveError && h("span", { role: "status", className: "smooth-pets-save-error" }, "Pet home couldn’t be saved."),
     ),
     h("div", { ref: layers, className: "smooth-pets-layer" },
-      ...actors.map((actor) => h(Actor, { key: actor.id, id: actor.id, extra: true, label: actor.label, openMenu, greet })),
+      ...actors.map((actor) => h(Actor, { key: actor.id, id: actor.id, extra: true, label: actor.label, openMenu, greet,
+        scale: actorScale(actor.id, options) })),
       h("span", { "data-pet-result": "", className: "smooth-pets-result", hidden: true, "aria-hidden": true }),
       h("span", { className: "smooth-pets-overflow", "data-pet-overflow": "", title: overflowWaiting ? "A subagent needs attention" : "More subagents", "data-waiting": overflowWaiting }),
     ),
@@ -616,6 +652,12 @@ function PlacementSettings({ ui }) {
     return host.storage.set(key, value).catch(() => setMessage("Couldn’t save pet settings."));
   };
   const change = (key, value) => save("preferences", { ...preferencesOf(host.storage.get("preferences", PREFS)), [key]: value });
+  const slider = (key, label, min, max, step, percent = false) =>
+    row(key, label, h("label", { className: "smooth-pets-slider" },
+      h("input", { "aria-label": label, type: "range", min, max, step, value: checked[key],
+        "aria-valuetext": percent ? `${Math.round(checked[key] * 100)}%` : undefined,
+        onChange: (e) => change(key, Number(e.target.value)) }),
+      h("output", null, percent ? `${Math.round(checked[key] * 100)}%` : checked[key])));
   const pets = [...MASCOT_CATALOG, ...COMPANIONS, ...library];
   const selection = (label, value, values, onValueChange) => h(ui.Select, { value, onValueChange },
     h(ui.SelectTrigger, { size: "sm", className: "w-full sm:w-52", "aria-label": label },
@@ -636,7 +678,8 @@ function PlacementSettings({ ui }) {
     h(ui.Section, { title: "Subagents" }, row("visibleSubagents", "Show at most",
       selection("Show at most", String(checked.visibleSubagents), Array.from({ length: 11 }, (_, i) => [String(i), String(i)]),
         (value) => { if (value != null) change("visibleSubagents", Number(value)); }),
-      "Choose 0 for one main pet. Extra subagents are counted in +N.")),
+      "Choose 0 for one main pet. Extra subagents are counted in +N."),
+      slider("subagentScale", "Subagent size", 0.4, 2, 0.05, true)),
     h(ui.Section, { title: "Pet library", headerAction: h(ui.Button, {
       size: "xs", variant: "outline", disabled: busy || library.length >= 4, onClick: () => input.current.click(),
     }, busy ? "Importing…" : "Add desk pet") },
@@ -671,10 +714,9 @@ function PlacementSettings({ ui }) {
           [["auto", "Automatic"], ...pets.map((pet) => [pet.id, pet.name])],
           (value) => { if (value != null) change("buddyPet", value === "auto" ? "" : value); }),
         "Used when the idle playmate is enabled."),
-      ...[["radius", "Roaming radius (pixels)", 40, 220, 10], ["sleepAfter", "Sleep after (seconds)", 15, 180, 5], ["scale", "Size", 0.65, 1, 0.05]].map(([key, label, min, max, step]) =>
-        row(key, label, h("label", { className: "smooth-pets-slider" },
-          h("input", { "aria-label": label, type: "range", min, max, step, value: checked[key], onChange: (e) => change(key, Number(e.target.value)) }),
-          h("output", null, checked[key])))),
+      slider("radius", "Roaming radius (pixels)", 40, 220, 10),
+      slider("sleepAfter", "Sleep after (seconds)", 15, 180, 5),
+      slider("scale", "Main pet size", 0.65, 2, 0.05, true),
       row("home", "Pet home", h(ui.Button, { size: "xs", variant: "outline",
         onClick: () => save(MAIN_HOME_KEY, DEFAULT_HOME) }, "Reset pet home"),
         "Drag the pet or focus it with Tab and use the arrow keys to set its home."),

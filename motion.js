@@ -134,9 +134,9 @@ function frameTransition(previous, next) {
   return null;
 }
 
-function createPetPlayer(canvas, kind, color = "orange", perform) {
+function createPetPlayer(canvas, kind, color = "orange", perform, displayScale = 1) {
   const document = canvas.ownerDocument;
-  const scale = Math.min(3, Math.max(2, document.defaultView.devicePixelRatio || 1));
+  const scale = Math.min(4, Math.max(2, (document.defaultView.devicePixelRatio || 1) * displayScale));
   canvas.width = Math.round(PET_WIDTH * scale);
   canvas.height = Math.round(PET_HEIGHT * scale);
   const context = canvas.getContext("2d");

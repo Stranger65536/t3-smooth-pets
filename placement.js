@@ -26,15 +26,15 @@ function normalizedHome(point, bounds, previous) {
   };
 }
 
-function safePoint(point, bounds, obstacles) {
+function safePoint(point, bounds, obstacles, body = BODY) {
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const x = clamp(point.x, bounds.left, bounds.right);
   const y = clamp(point.y, bounds.top, bounds.bottom);
   // Expand each native control by the pet's visible footprint. A placement
   // then collides only when the canvas origin lands inside an expanded rect.
   const blocked = obstacles.map((rect) => ({
-    left: rect.left - BODY.right, right: rect.right - BODY.left,
-    top: rect.top - BODY.bottom, bottom: rect.bottom - BODY.top,
+    left: rect.left - body.right, right: rect.right - body.left,
+    top: rect.top - body.bottom, bottom: rect.bottom - body.top,
   }));
   if (!blocked.some((r) => x > r.left && x < r.right && y > r.top && y < r.bottom)) return { x, y };
   const xs = new Set([x, bounds.left, bounds.right]);
@@ -63,12 +63,12 @@ function safePoint(point, bounds, obstacles) {
 
 function clearSegment(from, to, layout) {
   if (!from || !to || layout.unavailable) return false;
-  const { bounds, obstacles } = layout;
+  const { bounds, obstacles, body = BODY } = layout;
   if ([from, to].some(({ x, y }) => x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom)) return false;
   return !obstacles.some((rect) => {
     const ranges = [
-      [from.x, to.x, rect.left - BODY.right, rect.right - BODY.left],
-      [from.y, to.y, rect.top - BODY.bottom, rect.bottom - BODY.top],
+      [from.x, to.x, rect.left - body.right, rect.right - body.left],
+      [from.y, to.y, rect.top - body.bottom, rect.bottom - body.top],
     ];
     let enter = 0;
     let leave = 1;
@@ -86,7 +86,18 @@ function clearSegment(from, to, layout) {
   });
 }
 
-function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden) {
+function layoutAtScale(layout, scale) {
+  const { left, top, right, bottom } = layout.area;
+  const width = PET_WIDTH * scale, height = PET_HEIGHT * scale;
+  return {
+    ...layout,
+    bounds: { left, top, right: Math.max(left, right - width), bottom: Math.max(top, bottom - height) },
+    body: { left: BODY.left * scale, top: BODY.top * scale, right: BODY.right * scale, bottom: BODY.bottom * scale },
+    unavailable: layout.modal || right - left < width || bottom - top < height,
+  };
+}
+
+function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, readScale) {
   const document = element.ownerDocument;
   const view = document.defaultView;
   const listeners = new AbortController();
@@ -107,8 +118,6 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden) 
     const top = 36 + (viewport?.offsetTop ?? 0);
     const right = (viewport?.width ?? root.clientWidth) + left - 8;
     const bottom = (viewport?.height ?? root.clientHeight) + top - 40;
-    const bounds = { left, top, right: Math.max(left, right - PET_WIDTH), bottom: Math.max(top, bottom - PET_HEIGHT) };
-    if (right - left < PET_WIDTH || bottom - top < PET_HEIGHT) return { bounds, obstacles: [], unavailable: true };
     const obstacles = [];
     const visibleControls = new Set();
     let modal = false;
@@ -125,7 +134,7 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden) 
     for (const node of protectedNodes) if (!visibleControls.has(node)) controlSizes.unobserve(node);
     for (const node of visibleControls) if (!protectedNodes.has(node)) controlSizes.observe(node);
     protectedNodes = visibleControls;
-    return { bounds, obstacles, unavailable: modal };
+    return layoutAtScale({ area: { left, top, right, bottom }, obstacles, modal }, readScale());
   }
 
   function paint(point) {
@@ -142,7 +151,7 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden) 
     else {
       drag = null;
       const target = keepPosition === true && position ? position : homePoint(readHome(), layout.bounds);
-      paint(layout.unavailable ? null : safePoint(target, layout.bounds, layout.obstacles));
+      paint(layout.unavailable ? null : safePoint(target, layout.bounds, layout.obstacles, layout.body));
     }
     onLayout?.();
   }
@@ -164,12 +173,12 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden) 
     generation++;
     delete element.dataset.dragging;
     if (element.hasPointerCapture(previous.id)) element.releasePointerCapture(previous.id);
-    const point = commit && !layout.unavailable && safePoint(previous.desired, layout.bounds, layout.obstacles);
+    const point = commit && !layout.unavailable && safePoint(previous.desired, layout.bounds, layout.obstacles, layout.body);
     if (point) {
       paint(point);
       saveHome(normalizedHome(point, layout.bounds, readHome()));
     } else {
-      paint(layout.unavailable ? null : safePoint(previous.origin, layout.bounds, layout.obstacles));
+      paint(layout.unavailable ? null : safePoint(previous.origin, layout.bounds, layout.obstacles, layout.body));
     }
   }
 
@@ -181,9 +190,9 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden) 
     if (!hit || !element.contains(hit)) return;
     const x = event.clientX - position.x;
     const y = event.clientY - position.y;
-    if (x < BODY.left || x > BODY.right || y < BODY.top || y > BODY.bottom) return;
     const layout = measure();
-    if (layout.unavailable) return;
+    const { body } = layout;
+    if (layout.unavailable || x < body.left || x > body.right || y < body.top || y > body.bottom) return;
     drag = { id: event.pointerId, x, y, layout, origin: position, desired: position, active: false };
   }, { ...options, capture: true });
 
@@ -203,7 +212,7 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden) 
       generation++;
     }
     drag.desired = desired;
-    paint(safePoint(desired, drag.layout.bounds, drag.layout.obstacles));
+    paint(safePoint(desired, drag.layout.bounds, drag.layout.obstacles, drag.layout.body));
     event.preventDefault();
   }
 
@@ -248,7 +257,7 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden) 
     // Step past a control if it occupies the next few pixels in this direction.
     for (let step = event.shiftKey ? 40 : 12; step <= 160; step += 12) {
       const target = { x: position.x + direction[0] * step, y: position.y + direction[1] * step };
-      const point = safePoint(target, layout.bounds, layout.obstacles);
+      const point = safePoint(target, layout.bounds, layout.obstacles, layout.body);
       if (!point || (point.x - position.x) * direction[0] + (point.y - position.y) * direction[1] < 1) continue;
       paint(point);
       saveHome(normalizedHome(point, layout.bounds, readHome()));

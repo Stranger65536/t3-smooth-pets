@@ -14,6 +14,8 @@ Hover over a pet for the grab cursor. Left-click to say hi, or drag to move the 
 
 Extension Settings includes per-agent selection, reset, hide, pin, quiet mode, and controls for size, roaming radius, and sleep delay. It also accepts up to four legacy 1536 × 2288 PNG/WebP sheets under 2 MiB each. Visible library cards cycle through animation previews. Set the buddy mascot separately from the main pet. The pair alternates synchronized high-fives, bows, and hops.
 
+**Main pet size** ranges from 65% to 200% and also applies to the buddy. **Subagent size** ranges from 40% to 200% and defaults to 80% of the base artwork size. The subagent slider is independent of the main slider.
+
 The library contains Codex, Clawd, Moffy, and Dafeiyu from Desk Pets, the 20 primary mascots in the supplied pack, its 21 extra images, and the two original rigged companions. The four heroes use directional artwork and rest poses from their source sheets with form-specific weight, timing, and follow-through. Other assets use the motion profile suited to their form. Animated sheets blend their source frames and static art uses procedural poses. See [mascot attribution](MASCOT-SOURCES.txt) for the original asset links and usage notes.
 
 Subagent arrivals, verified completion, failure, and cancellation have distinct staging. The parent acknowledges an observed arrival and signals delegation when the feed provides a matching parent. A child that disappears without a recorded outcome leaves neutrally. Quiet mode suppresses these ceremonies. Reduced motion keeps a stationary state cue. The default continues to show a single pet. Increase **Show at most** in **Subagents** to include child actors.

@@ -92,7 +92,7 @@ function createBehavior(placement) {
     if (homeGeneration !== placement.generation || homeValue !== options.home) {
       homeGeneration = placement.generation;
       homeValue = options.home;
-      home = layout && !layout.unavailable && safePoint(homePoint(options.home, layout.bounds), layout.bounds, layout.obstacles);
+      home = layout && !layout.unavailable && safePoint(homePoint(options.home, layout.bounds), layout.bounds, layout.obstacles, layout.body);
     }
     const suspended = held || still || options.quiet || !home || !position || menuOpen;
     if (generation !== placement.generation || identity !== actorIdentity || suspended || status !== "idle") {
@@ -178,7 +178,9 @@ function createBehavior(placement) {
     if (partner && time < greetUntil) return pose("greet", "greet");
     if (time >= nextRoam) {
       nextRoam = time + options.roamEvery * 1000;
-      const occupied = seats.map(({ x, y }) => ({ left: x + 24, right: x + 99, top: y + 12, bottom: y + 88 }));
+      const occupied = seats.map(({ x, y, body = BODY }) => ({
+        left: x + body.left, right: x + body.right, top: y + body.top, bottom: y + body.bottom,
+      }));
       const target = roamTarget(home, position, { ...layout, obstacles: [...layout.obstacles, ...occupied] }, options.radius, direction);
       if (target) {
         walk = walkBetween(position, target, time);

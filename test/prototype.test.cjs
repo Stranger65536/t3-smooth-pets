@@ -181,6 +181,10 @@ test("the shipped catalog declares all 45 assets and chooses one pet by default"
   assert.equal(prefs({ visibleSubagents: 3 }).visibleSubagents, 3);
   assert.equal(resolve(catalog, {}, "codex").name, "Codex");
   assert.equal(resolve(catalog, {}, "default").name, "Dafeiyu");
+  assert.equal(prefs({}).subagentScale, 0.8);
+  assert.equal(prefs({ scale: 1.75 }).scale, 1.75);
+  assert.equal(prefs({ scale: 8, subagentScale: 0.1 }).scale, 2);
+  assert.equal(prefs({ scale: 8, subagentScale: 0.1 }).subagentScale, 0.4);
   assert.equal(resolve(catalog, { codex: "none" }, "codex"), null);
   const items = menu(catalog, "desk-clawd", true);
   assert.deepEqual(items.map((item) => item.id), ["switch", "greet", "quiet", "settings", "hide"]);
@@ -233,8 +237,50 @@ test("the native pet menu anchors beside the pet on either side of the window", 
 });
 const playback = new Function(
   ["motion.js", "placement.js", "behavior.js"].map((file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8")).join("\n") +
-  "\nreturn { createBehavior, activeSubagents, clearSegment };",
+  "\nreturn { createBehavior, activeSubagents, clearSegment, layoutAtScale, safePoint };",
 )();
+
+test("larger pets use scaled bounds and protected-control footprints", () => {
+  const area = { left: 0, top: 0, right: 500, bottom: 350 };
+  const obstacles = [{ left: 200, right: 250, top: 100, bottom: 210 }];
+  const large = playback.layoutAtScale({ area, obstacles }, 2);
+  const child = playback.layoutAtScale({ area, obstacles }, 0.8);
+  assert.equal(large.bounds.right, 260);
+  assert.equal(large.bounds.bottom, 150);
+  assert.equal(child.bounds.right, 404);
+  const point = { x: 25, y: 50 };
+  assert.notDeepEqual(playback.safePoint(point, large.bounds, obstacles, large.body), point);
+  assert.deepEqual(playback.safePoint(point, child.bounds, obstacles, child.body), point);
+});
+
+test("Codex keeps the working body cel while the terminal changes", () => {
+  const manifest = require("../plugin.json");
+  const source = manifest.entries.web.map((entry) => fs.readFileSync(path.join(__dirname, "..", entry), "utf8")).join("\n");
+  const host = { React: {}, register() {}, settings() {} };
+  const playerFor = new Function("host", source + "\nreturn spritePlayer;")(host);
+  const calls = [];
+  const context = new Proxy({}, {
+    get(target, key) {
+      return target[key] ?? (() => {});
+    },
+  });
+  const scratch = { drawImage: (...args) => calls.push(args) };
+  Object.setPrototypeOf(scratch, context);
+  const canvas = {
+    ownerDocument: { createElement: () => ({ getContext: () => scratch }) },
+    getContext: () => context,
+    width: 120, height: 100, dataset: {},
+  };
+  const sheet = { complete: true, naturalWidth: 1536, naturalHeight: 2288 };
+  const player = playerFor(canvas, { id: "desk-codex", legacy: true }, { set() {} }, null, sheet);
+  player.set("work", 0);
+  for (const time of [0, 300, 550, 820, 1100, 1380]) {
+    calls.length = 0;
+    player.frame(time, false);
+    assert.ok(calls.filter(([, , , width]) => width === 192).every(([, x]) => x === 0));
+    if ([300, 550, 820].includes(time)) assert.ok(calls.some(([, x]) => x >= 192));
+  }
+});
 
 function behaviorFixture() {
   const placement = {

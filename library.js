@@ -104,6 +104,10 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
     const frozen = still || action === "sleep";
     if (legacy) {
       const size = { columns: 8, w: image.naturalWidth / 8, h: image.naturalHeight / 11 };
+      if (pet.id === "desk-codex" && action === "work") {
+        const display = still ? 0 : [0, 2, 3, 5][Math.floor(elapsed / 260) % 4];
+        return { ...size, row: 7, index: 0, count: 1, display };
+      }
       if (directional && action === "sleep") {
         return { ...size, angles: [directional.rest], index: 0, count: 1 };
       }
@@ -177,6 +181,18 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
         celContext.drawImage(image, sx, sy + low, w, span,
           -w * factor / 2 + bend, y, w * factor, span * factor);
       }
+      if (frame.display) {
+        // The work cels share a visor position, but some move the entire
+        // chassis. Replace only the opaque terminal interior, not the hands.
+        const top = Math.max(low, Math.round(height * 0.43));
+        const bottom = Math.min(low + span, Math.round(height * 0.61));
+        const left = Math.round(w * 0.31);
+        const width = Math.round(w * 0.23);
+        if (bottom > top) {
+          celContext.drawImage(image, frame.display * w + left, sy + top, width, bottom - top,
+            (left - w / 2) * factor + bend, (top - height) * factor, width * factor, (bottom - top) * factor);
+        }
+      }
     }
     celContext.restore();
     ctx.save();
@@ -213,6 +229,10 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       const traveling = ["walk", "arrive", "retreat"].includes(action);
       const gait = traveling && Number.isFinite(distance) ? distance * 13 * profile.pace : elapsed;
       const target = rigPose(action, still ? 0 : action === "walk" ? gait : elapsed);
+      if (pet.id === "desk-codex" && action === "work") {
+        target.paw = 0.23;
+        target.tail = 0.06 + (still ? 0 : 0.06 * Math.sin(elapsed / 330));
+      }
       if (traveling) {
         target.lift *= profile.bounce;
         if (profile.foot < 0.2) {
