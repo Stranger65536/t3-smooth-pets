@@ -63,10 +63,6 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
   const document = canvas.ownerDocument;
   const image = fixtureImage ?? new document.defaultView.Image();
   const ctx = canvas.getContext("2d");
-  const snapshot = document.createElement("canvas");
-  snapshot.width = canvas.width;
-  snapshot.height = canvas.height;
-  const snapshotContext = snapshot.getContext("2d");
   const cel = document.createElement("canvas");
   cel.width = canvas.width;
   cel.height = canvas.height;
@@ -75,7 +71,6 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
   let action = "idle";
   let started = 0;
   let painted = false;
-  let transition = false;
   let visible = POSE;
   let from = POSE;
   let heading = 1;
@@ -132,7 +127,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
     return { row: 0, count: 1, index: 0, columns: 1, w: image.naturalWidth, h: image.naturalHeight };
   }
 
-  function paintFrame(frame, index, alpha, pose, composite, accent, feet) {
+  function paintFrame(frame, index, pose, accent, feet) {
     const cell = index % frame.count;
     const w = frame.w;
     const height = frame.h;
@@ -181,13 +176,12 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
     }
     celContext.restore();
     ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.globalCompositeOperation = composite;
-    if (dark && composite === "source-over") {
+    if (dark) {
       ctx.shadowColor = "#eef3ff95";
       ctx.shadowBlur = 5;
     }
-    ctx.drawImage(cel, 0, 0, PET_WIDTH, PET_HEIGHT);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(cel, 0, 0);
     ctx.restore();
   }
 
@@ -195,11 +189,6 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
     set(next, time) {
       fallback.set(next, time);
       if (next === action) return;
-      transition = painted;
-      if (transition) {
-        snapshotContext.clearRect(0, 0, snapshot.width, snapshot.height);
-        snapshotContext.drawImage(canvas, 0, 0);
-      }
       from = visible;
       action = next;
       started = time;
@@ -235,29 +224,15 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       const frame = frames(time, still, traveling ? distance : undefined);
       const feet = traveling && !legacy && !still && profile.foot >= 0.4 && Math.abs(heading) > 0.9
         ? feetAt(Number.isFinite(distance) ? distance : elapsed / 20, profile.pace) : null;
-      const first = Math.floor(frame.index);
-      const nextWeight = frame.angles ? frame.index - first :
-        frame.count > 1 ? clampUnit((frame.index - first - 0.52) / 0.48) : 0;
-      const weight = transition ? mix : 1;
+      const index = frame.angles ? Math.round(frame.index) : Math.floor(frame.index);
       const expression = !frame.angles && expressions?.[action]?.[accent.beat];
-      const actingWeight = expression ? accent.amount * 0.88 : 0;
-      const baseWeight = weight * (1 - actingWeight);
       ctx.clearRect(0, 0, PET_WIDTH, PET_HEIGHT);
       const shadow = Math.max(0.38, 1 + visible.lift * 0.045);
       ctx.globalAlpha = shadow;
       ellipse(ctx, 60, 90, 15 + shadow * 6, 2.2 + shadow * 0.6, "#171a3235");
       ctx.globalAlpha = 1;
-      if (weight < 1) {
-        ctx.globalAlpha = 1 - weight;
-        ctx.drawImage(snapshot, 0, 0, PET_WIDTH, PET_HEIGHT);
-        ctx.globalAlpha = 1;
-      }
-      paintFrame(frame, first, baseWeight * (1 - nextWeight), visible, weight < 1 ? "lighter" : "source-over", accent, feet);
-      if (nextWeight) paintFrame(frame, first + 1, baseWeight * nextWeight, visible, "lighter", accent, feet);
-      if (actingWeight) {
-        paintFrame({ ...frame, angles: [expression] }, 0, weight * actingWeight, visible, "lighter", accent, feet);
-      }
-      if (weight === 1) transition = false;
+      if (expression && accent.amount >= 0.56) paintFrame({ ...frame, angles: [expression] }, 0, visible, accent, feet);
+      else paintFrame(frame, index, visible, accent, feet);
       painted = true;
     },
   };

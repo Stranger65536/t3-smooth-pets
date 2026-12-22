@@ -432,6 +432,16 @@ test("the clock freezes when hidden, clamps resumption and clears listeners", ()
   fire(10_000);
   fire(10_500);
   assert.equal(clock.time, 56);
+  clock.setPaused(true);
+  const before = drawn.length;
+  clock.redraw();
+  clock.setStill(true);
+  assert.equal(drawn.length, before);
+  assert.equal(callbacks.size, 0);
+  clock.setStill(false);
+  clock.setPaused(false);
+  fire(20_000);
+  assert.equal(clock.time, 56);
   motion.matches = true;
   motion.dispatchEvent(new Event("change"));
   assert.deepEqual(drawn.at(-1), [56, true]);

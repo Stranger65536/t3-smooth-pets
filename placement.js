@@ -86,7 +86,7 @@ function clearSegment(from, to, layout) {
   });
 }
 
-function bindPlacement(element, readHome, saveHome, onLayout, menuOpen) {
+function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden) {
   const document = element.ownerDocument;
   const view = document.defaultView;
   const listeners = new AbortController();
@@ -135,6 +135,7 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen) {
   }
 
   function refresh(keepPosition = false) {
+    if (hidden?.()) return;
     layout = measure();
     generation++;
     if (drag?.active) finish(false, layout);
@@ -256,7 +257,7 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen) {
   }, options);
   view.addEventListener("blur", () => finish(false), options);
   view.addEventListener("resize", refresh, options);
-  view.addEventListener("hashchange", refresh, options);
+  view.addEventListener("hashchange", () => refresh(true), options);
   view.visualViewport?.addEventListener("resize", refresh, options);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) finish(false);
@@ -277,6 +278,13 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen) {
   refresh();
   return {
     refresh,
+    cancelDrag() {
+      if (drag?.active) paint(drag.origin);
+      const previous = drag;
+      drag = null;
+      delete element.dataset.dragging;
+      if (previous && element.hasPointerCapture(previous.id)) element.releasePointerCapture(previous.id);
+    },
     get layout() { return layout; },
     get position() { return position; },
     get generation() { return generation; },

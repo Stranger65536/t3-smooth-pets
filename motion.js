@@ -233,6 +233,7 @@ function connectPetClock(document, draw) {
   let previous = null;
   let elapsed = 0;
   let forceStill = false;
+  let paused = false;
 
   function tick(now) {
     elapsed += previous === null ? 0 : Math.min(40, now - previous);
@@ -244,7 +245,7 @@ function connectPetClock(document, draw) {
   function refresh() {
     view.cancelAnimationFrame(request);
     previous = null;
-    if (document.hidden) return;
+    if (document.hidden || paused) return;
     draw(elapsed, motion.matches || forceStill);
     if (!motion.matches && !forceStill) request = view.requestAnimationFrame(tick);
   }
@@ -254,7 +255,12 @@ function connectPetClock(document, draw) {
   motion.addEventListener("change", refresh);
   return {
     get time() { return elapsed; },
-    redraw() { if (!document.hidden) draw(elapsed, motion.matches || forceStill); },
+    redraw() { if (!document.hidden && !paused) draw(elapsed, motion.matches || forceStill); },
+    setPaused(value) {
+      if (value === paused) return;
+      paused = value;
+      refresh();
+    },
     setStill(value) {
       if (value === forceStill) return;
       forceStill = value;

@@ -6,7 +6,7 @@ Open [prototype/index.html](prototype/index.html) locally to replay the shared s
 
 Open [prototype/production.html](prototype/production.html) to replay the production renderer with Codex, Clawd, Moffy, and Dafeiyu side by side. Each lane can switch to any built-in mascot. The sequence includes heading changes, work, waiting, sleep, arrivals, completion, and recovery. The interruption sequence redirects the pet before its previous reaction has settled. Sustained acting holds idle, work, waiting, and sleep for a ten-minute review. **Next pose** also works with reduced motion.
 
-Load this project as a local extension in **Settings → Extensions**. Stock T3EX displays the pet on the main chat route. The companion T3EX source change adds the window slot on T3 Code 0.1.17 and lets the pet persist in Settings and no-thread views. Use a disposable Windows profile when testing that host build. The pet follows work, wait, and error status when a main chat is active.
+Load this project as a local extension in **Settings → Extensions**. Stock T3EX displays the pet on the main chat route. The companion T3EX source change adds the window slot on T3 Code 0.1.17 and keeps pets available in no-thread views. Opening Settings hides and pauses the floating pets while library previews remain active. The pet follows work, wait, and error status when a main chat is active.
 
 Drag the main pet by its body to set its home. Protected controls retain their pointer input. Press Escape to cancel the drag, or focus the pet with Tab and move it with the arrow keys. Shift increases the step size. The main pet keeps the same home across mascot changes and reloads, and remaps it when the window changes size.
 

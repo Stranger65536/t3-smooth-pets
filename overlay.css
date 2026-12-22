@@ -45,12 +45,8 @@ body:has([data-smooth-pets-owner]) .t3x-pet-stage {
   display: none !important;
 }
 
-body:has([role="dialog"][data-app-modal] [data-settings-page-scroll]) .smooth-pets-overlay {
-  z-index: 53;
-}
-
-body:has([role="dialog"][data-app-modal] [data-settings-page-scroll]) .smooth-pets-layer {
-  z-index: 52;
+body:has([role="dialog"][data-app-modal] [data-settings-page-scroll]) :is(.smooth-pets-overlay, .smooth-pets-layer, [data-smooth-pets-menu]) {
+  display: none;
 }
 
 body:has([role="dialog"][aria-modal="true"]:not([data-app-modal]), dialog:modal, [role="alertdialog"]) :is(.smooth-pets-overlay, .smooth-pets-layer) {

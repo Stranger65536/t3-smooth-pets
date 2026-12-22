@@ -149,6 +149,7 @@ function observePetMenu(document, rect, pets, preview) {
     root ??= [...document.querySelectorAll(selector)].find((menu) =>
       !existing.has(menu) && menu.firstElementChild?.textContent.trim().startsWith("Switch pet"));
     if (!root) return;
+    root.dataset.smoothPetsMenu = "";
     const bounds = root.getBoundingClientRect();
     const point = menuPoint(rect, view, bounds.width, bounds.height);
     root.style.left = `${point.x}px`;
@@ -218,11 +219,13 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
   useLayoutEffect(() => {
     let active = true;
     const root = element.current;
+    const document = root.ownerDocument;
+    const inSettings = () => Boolean(document.querySelector(SETTINGS_SURFACE));
     const placement = bindPlacement(root, () => saved.current, (point) => {
       saved.current = point;
       setSaveError(false);
       host.storage.set(MAIN_HOME_KEY, point).catch(() => { if (active && saved.current === point) setSaveError(true); });
-    }, () => scene.current?.clock.redraw(), () => Boolean(menu.current));
+    }, () => scene.current?.clock.redraw(), () => Boolean(menu.current), inSettings);
     const behave = createBehavior(placement);
     let activeInput;
     let actorsById = new Map();
@@ -230,7 +233,6 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
     let seats = [];
     let buddyAnchor;
     let suppressThrough = -1;
-    const document = root.ownerDocument;
     const suppress = () => { suppressThrough = document.defaultView.performance.now(); };
     document.addEventListener("visibilitychange", suppress);
     const clock = connectPetClock(root.ownerDocument, (time, still) => {
@@ -365,13 +367,34 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       }
       if (!badge.hidden) badge.style.transform = `translate3d(${placement.position.x + 90}px,${placement.position.y + 69}px,0)`;
     });
+    let settingsHidden = false;
+    function syncSettings() {
+      const next = inSettings();
+      if (next === settingsHidden) return;
+      settingsHidden = next;
+      suppress();
+      if (next) {
+        clock.setPaused(true);
+        placement.cancelDrag();
+        if (greeting.current) clearTimeout(greeting.current.timer);
+        greeting.current = null;
+        clock.setStill(input.current?.options.quiet === true);
+      } else {
+        placement.refresh(true);
+        clock.setPaused(false);
+      }
+    }
+    const settingsObserver = new MutationObserver(syncSettings);
+    settingsObserver.observe(document.body, { childList: true, subtree: true });
     scene.current = { placement, clock };
+    syncSettings();
     return () => {
       active = false;
       if (greeting.current) clearTimeout(greeting.current.timer);
       greeting.current = null;
       menu.current?.dispose();
       menu.current = null;
+      settingsObserver.disconnect();
       document.removeEventListener("visibilitychange", suppress);
       clock.dispose();
       placement.dispose();
