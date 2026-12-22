@@ -5,6 +5,22 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const { connectPetClock, frameIndex, frameTransition, rigPose } = require("../motion.js");
+const { homePoint, normalizedHome, safePoint } = require("../placement.js");
+
+test("normalization preserves a home across viewport resizing and a collapsed axis", () => {
+  const home = { x: 0.25, y: 0.75 };
+  const bounds = { left: 4, top: 36, right: 404, bottom: 236 };
+  assert.deepEqual(homePoint(home, bounds), { x: 104, y: 186 });
+  assert.deepEqual(normalizedHome(homePoint(home, bounds), bounds, home), home);
+  assert.deepEqual(normalizedHome({ x: 4, y: 186 }, { ...bounds, right: 4 }, home), home);
+});
+
+test("drop resolves to the closest legal footprint and rejects a fully protected area", () => {
+  const bounds = { left: 0, top: 0, right: 300, bottom: 300 };
+  const control = { left: 110, top: 105, right: 150, bottom: 145 };
+  assert.deepEqual(safePoint({ x: 30, y: 40 }, bounds, [control]), { x: 11, y: 40 });
+  assert.equal(safePoint({ x: 30, y: 40 }, bounds, [{ left: -1, top: -1, right: 500, bottom: 500 }]), null);
+});
 
 test("each authored frame holds for its declared duration", () => {
   const frames = [[80], [60], [100]];

@@ -1,0 +1,223 @@
+"use strict";
+
+const DEFAULT_HOME = Object.freeze({ x: 0.87, y: 0.94 });
+const clampHome = (value) => Math.min(1, Math.max(0, value));
+const BODY = { left: 24, top: 12, right: 99, bottom: 88 };
+const MODALS = '[role="dialog"][aria-modal="true"], [role="alertdialog"], dialog:modal';
+const CONTROLS = [
+  "button", 'a[href]', "input", "select", "textarea", "summary", "[contenteditable]:not([contenteditable=false])",
+  '[role="button"]', '[role="menu"]', '[role="listbox"]', '[role="combobox"]', '[role="tab"]',
+  '[data-slot="sidebar-trigger"]', MODALS,
+].join(",");
+
+function homePoint(home, bounds) {
+  return {
+    x: bounds.left + clampHome(Number.isFinite(home?.x) ? home.x : DEFAULT_HOME.x) * (bounds.right - bounds.left),
+    y: bounds.top + clampHome(Number.isFinite(home?.y) ? home.y : DEFAULT_HOME.y) * (bounds.bottom - bounds.top),
+  };
+}
+
+function normalizedHome(point, bounds, previous) {
+  return {
+    x: bounds.right === bounds.left ? (previous?.x ?? DEFAULT_HOME.x) : clampHome((point.x - bounds.left) / (bounds.right - bounds.left)),
+    y: bounds.bottom === bounds.top ? (previous?.y ?? DEFAULT_HOME.y) : clampHome((point.y - bounds.top) / (bounds.bottom - bounds.top)),
+  };
+}
+
+function safePoint(point, bounds, obstacles) {
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  const x = clamp(point.x, bounds.left, bounds.right);
+  const y = clamp(point.y, bounds.top, bounds.bottom);
+  // Expand each native control by the pet's visible footprint. A placement
+  // then collides only when the canvas origin lands inside an expanded rect.
+  const blocked = obstacles.map((rect) => ({
+    left: rect.left - BODY.right, right: rect.right - BODY.left,
+    top: rect.top - BODY.bottom, bottom: rect.bottom - BODY.top,
+  }));
+  if (!blocked.some((r) => x > r.left && x < r.right && y > r.top && y < r.bottom)) return { x, y };
+  const xs = new Set([x, bounds.left, bounds.right]);
+  const ys = new Set([y, bounds.top, bounds.bottom]);
+  for (const r of blocked) {
+    if (r.left >= bounds.left && r.left <= bounds.right) xs.add(r.left);
+    if (r.right >= bounds.left && r.right <= bounds.right) xs.add(r.right);
+    if (r.top >= bounds.top && r.top <= bounds.bottom) ys.add(r.top);
+    if (r.bottom >= bounds.top && r.bottom <= bounds.bottom) ys.add(r.bottom);
+  }
+  let best = null;
+  let distance = Infinity;
+  for (const px of xs) {
+    const dx = (px - x) ** 2;
+    if (dx >= distance) continue;
+    const vertical = blocked.filter((r) => px > r.left && px < r.right);
+    for (const py of ys) {
+      const d = dx + (py - y) ** 2;
+      if (d >= distance || vertical.some((r) => py > r.top && py < r.bottom)) continue;
+      best = { x: px, y: py };
+      distance = d;
+    }
+  }
+  return best;
+}
+
+function bindPlacement(element, readHome, saveHome) {
+  const document = element.ownerDocument;
+  const view = document.defaultView;
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
+  let drag = null;
+  let position = null;
+  let scheduled = 0;
+
+  function measure() {
+    const root = document.documentElement;
+    const viewport = view.visualViewport;
+    const left = 4 + (viewport?.offsetLeft ?? 0);
+    const top = 36 + (viewport?.offsetTop ?? 0);
+    const right = (viewport?.width ?? root.clientWidth) + left - 8;
+    const bottom = (viewport?.height ?? root.clientHeight) + top - 40;
+    const bounds = { left, top, right: Math.max(left, right - PET_WIDTH), bottom: Math.max(top, bottom - PET_HEIGHT) };
+    if (right - left < PET_WIDTH || bottom - top < PET_HEIGHT) return { bounds, obstacles: [], unavailable: true };
+    const obstacles = [];
+    let modal = false;
+    for (const node of document.querySelectorAll(CONTROLS)) {
+      if (element.contains(node)) continue;
+      const rect = node.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0 || rect.right < left || rect.left > right || rect.bottom < top || rect.top > bottom) continue;
+      const style = view.getComputedStyle(node);
+      if (style.visibility !== "visible" || style.pointerEvents === "none") continue;
+      if (node.matches(MODALS)) modal = true;
+      obstacles.push(rect);
+    }
+    return { bounds, obstacles, unavailable: modal };
+  }
+
+  function paint(point) {
+    position = point;
+    element.style.visibility = point ? "" : "hidden";
+    if (point) element.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`;
+  }
+
+  function refresh() {
+    const layout = measure();
+    if (drag) finish(false, layout);
+    else paint(layout.unavailable ? null : safePoint(homePoint(readHome(), layout.bounds), layout.bounds, layout.obstacles));
+  }
+
+  function schedule() {
+    if (scheduled || drag) return;
+    scheduled = view.requestAnimationFrame(() => {
+      scheduled = 0;
+      if (!drag) refresh();
+    });
+  }
+
+  function finish(commit, layout = measure()) {
+    if (!drag) return;
+    const previous = drag;
+    drag = null;
+    delete element.dataset.dragging;
+    if (element.hasPointerCapture(previous.id)) element.releasePointerCapture(previous.id);
+    const point = commit && !layout.unavailable && safePoint(previous.desired, layout.bounds, layout.obstacles);
+    if (point) {
+      paint(point);
+      saveHome(normalizedHome(point, layout.bounds, readHome()));
+    } else {
+      paint(layout.unavailable ? null : safePoint(homePoint(readHome(), layout.bounds), layout.bounds, layout.obstacles));
+    }
+  }
+
+  document.addEventListener("pointerdown", (event) => {
+    if (drag || !position || event.defaultPrevented || !event.isPrimary || event.button !== 0 ||
+        event.target.closest?.(CONTROLS) || view.getComputedStyle(element).visibility !== "visible") return;
+    const x = event.clientX - position.x;
+    const y = event.clientY - position.y;
+    if (x < BODY.left || x > BODY.right || y < BODY.top || y > BODY.bottom) return;
+    const layout = measure();
+    if (layout.unavailable) return;
+    drag = { id: event.pointerId, x, y, layout, desired: position, moved: false };
+    try {
+      element.setPointerCapture(event.pointerId);
+    } catch {
+      drag = null;
+      return;
+    }
+    element.dataset.dragging = "true";
+    event.preventDefault();
+    event.stopPropagation();
+  }, { ...options, capture: true });
+
+  function track(event) {
+    const desired = { x: event.clientX - drag.x, y: event.clientY - drag.y };
+    drag.moved ||= Math.hypot(desired.x - drag.desired.x, desired.y - drag.desired.y) > 0;
+    drag.desired = desired;
+    paint(safePoint(desired, drag.layout.bounds, drag.layout.obstacles));
+  }
+
+  document.addEventListener("pointermove", (event) => {
+    if (drag?.id !== event.pointerId) return;
+    if (event.buttons & 1) track(event);
+    else finish(false);
+  }, { ...options, capture: true });
+  document.addEventListener("pointerup", (event) => {
+    if (drag?.id !== event.pointerId) return;
+    track(event);
+    finish(drag.moved);
+    event.preventDefault();
+    event.stopPropagation();
+  }, { ...options, capture: true });
+  for (const type of ["pointercancel", "lostpointercapture"]) {
+    document.addEventListener(type, (event) => { if (drag?.id === event.pointerId) finish(false); }, { ...options, capture: true });
+  }
+  document.addEventListener("keydown", (event) => {
+    if (drag && event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      finish(false);
+    }
+  }, { ...options, capture: true });
+  element.addEventListener("keydown", (event) => {
+    const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+    if (!position || !direction || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const layout = measure();
+    if (layout.unavailable) return;
+    // Step past a control if it occupies the next few pixels in this direction.
+    for (let step = event.shiftKey ? 40 : 12; step <= 160; step += 12) {
+      const target = { x: position.x + direction[0] * step, y: position.y + direction[1] * step };
+      const point = safePoint(target, layout.bounds, layout.obstacles);
+      if (!point || (point.x - position.x) * direction[0] + (point.y - position.y) * direction[1] < 1) continue;
+      paint(point);
+      saveHome(normalizedHome(point, layout.bounds, readHome()));
+      break;
+    }
+  }, options);
+  view.addEventListener("blur", () => finish(false), options);
+  view.addEventListener("resize", refresh, options);
+  view.addEventListener("hashchange", refresh, options);
+  view.visualViewport?.addEventListener("resize", refresh, options);
+  document.addEventListener("scroll", schedule, { ...options, capture: true });
+  const observer = new MutationObserver((changes) => {
+    const affectsControls = changes.some(({ target, addedNodes, removedNodes }) =>
+      !element.contains(target) && [...addedNodes, ...removedNodes].some((node) =>
+        node.nodeType === 1 && (node.matches(CONTROLS) || node.querySelector(CONTROLS))));
+    if (!affectsControls) return;
+    if (drag && document.querySelector(MODALS)) finish(false);
+    else schedule();
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  refresh();
+  return {
+    refresh,
+    dispose() {
+      listeners.abort();
+      observer.disconnect();
+      view.cancelAnimationFrame(scheduled);
+      if (drag && element.hasPointerCapture(drag.id)) element.releasePointerCapture(drag.id);
+    },
+  };
+}
+
+if (typeof module === "object" && module.exports) {
+  module.exports = { homePoint, normalizedHome, safePoint };
+}
