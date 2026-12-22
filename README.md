@@ -4,6 +4,8 @@ T3 Smooth Pets provides animated window companions with saved homes. A single ma
 
 Open [prototype/index.html](prototype/index.html) locally to replay the shared sequence or the interruption sequence. Both use the same character design, placements, and event timing. Reduced-motion mode provides manual pose stepping. The current art and motion are for comparison.
 
+Open [prototype/production.html](prototype/production.html) to replay the production renderer with Codex, Clawd, Moffy, and Dafeiyu side by side. Each lane can switch to any built-in mascot. The sequence includes heading changes, work, waiting, sleep, arrivals, completion, and recovery. The interruption sequence redirects the pet before its previous reaction has settled. Sustained acting holds idle, work, waiting, and sleep for a ten-minute review. **Next pose** also works with reduced motion.
+
 Load this project as a local extension in **Settings → Extensions**. Stock T3EX displays the pet on the main chat route. The companion T3EX source change adds the window slot on T3 Code 0.1.17 and lets the pet persist in Settings and no-thread views. Use a disposable Windows profile when testing that host build. The pet follows work, wait, and error status when a main chat is active.
 
 Drag the main pet by its body to set its home. Protected controls retain their pointer input. Press Escape to cancel the drag, or focus the pet with Tab and move it with the arrow keys. Shift increases the step size. The main pet keeps the same home across mascot changes and reloads, and remaps it when the window changes size.
@@ -12,7 +14,9 @@ Hover over a pet for the grab cursor. Right-click it, or focus it and press Shif
 
 Extension Settings includes per-agent selection, reset, hide, pin, quiet mode, and controls for size, roaming radius, and sleep delay. It also accepts up to four legacy 1536 × 2288 PNG/WebP sheets under 2 MiB each. Visible library cards cycle through animation previews. Set the buddy mascot separately from the main pet. The pair alternates synchronized high-fives, bows, and hops.
 
-The library contains Codex, Clawd, Moffy, and Dafeiyu from Desk Pets, the 20 primary mascots in the supplied pack, its 21 extra images, and the two original rigged companions. Mascot assets use the same movement scheduler, pose blending, and interruptible state transitions. Animated sheets retain their source clips, while static sprites use procedural motion. See [mascot attribution](MASCOT-SOURCES.txt) for the original asset links and usage notes.
+The library contains Codex, Clawd, Moffy, and Dafeiyu from Desk Pets, the 20 primary mascots in the supplied pack, its 21 extra images, and the two original rigged companions. The four heroes use directional artwork and rest poses from their source sheets with form-specific weight, timing, and follow-through. Other assets use the motion profile suited to their form. Animated sheets blend their source frames and static art uses procedural poses. See [mascot attribution](MASCOT-SOURCES.txt) for the original asset links and usage notes.
+
+Subagent arrivals, verified completion, failure, and cancellation have distinct staging. The parent acknowledges an observed arrival and signals delegation when the feed provides a matching parent. A child that disappears without a recorded outcome leaves neutrally. Quiet mode suppresses these ceremonies. Reduced motion keeps a stationary state cue. The default continues to show a single pet. Increase **Show at most** in **Subagents** to include child actors.
 
 On Windows, run `./package-extension.ps1` to build the ZIP in `dist/`, then choose **Upload ZIP** in T3EX. Window-wide persistence targets the companion patch for T3 Code 0.1.17. Stock T3EX uses the main-chat overlay.
 

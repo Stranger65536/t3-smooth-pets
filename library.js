@@ -59,25 +59,41 @@ async function importSheet(file, document) {
 
 if (typeof module === "object" && module.exports) module.exports = { sheetSize };
 
-function spritePlayer(canvas, pet, fallback, onReady) {
+function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
   const document = canvas.ownerDocument;
-  const image = new document.defaultView.Image();
+  const image = fixtureImage ?? new document.defaultView.Image();
   const ctx = canvas.getContext("2d");
   const snapshot = document.createElement("canvas");
   snapshot.width = canvas.width;
   snapshot.height = canvas.height;
   const snapshotContext = snapshot.getContext("2d");
+  const cel = document.createElement("canvas");
+  cel.width = canvas.width;
+  cel.height = canvas.height;
+  const celContext = cel.getContext("2d");
+  const drawScale = cel.width / PET_WIDTH;
   let action = "idle";
   let started = 0;
   let painted = false;
   let transition = false;
   let visible = POSE;
   let from = POSE;
+  let heading = 1;
+  let lastTime = 0;
+  const profile = motionProfile(pet);
+  const act = typeof makeActing === "function" ? makeActing(pet.id, profile) : () => ({ gaze: 0, lift: 0, lean: 0, stretch: 0, drag: 0 });
+  const directional = HERO_DIRECTIONS[pet.id];
+  const expressions = HERO_ACTING[pet.id];
   const legacy = pet.legacy || !pet.path;
-  const sheet = pet.path ? host.files.url(pet.path) : pet.data;
+  const form = pet.form ?? "animal";
+  const mirror = form !== "emblem" && pet.mirror !== false;
+  const dark = /(?:archive-(?:kiro|windsurf|goose|copilot|whale)|icons-(?:pi|cursor|opencode)|null-signal)/.test(pet.id);
   delete canvas.dataset.petArt;
-  image.onload = onReady ?? null;
-  if (/^data:image\/(png|webp|svg\+xml);base64,/.test(sheet ?? "")) image.src = sheet;
+  if (!fixtureImage) {
+    const sheet = pet.path ? host.files.url(pet.path) : pet.data;
+    image.onload = onReady ?? null;
+    if (/^data:image\/(png|webp|svg\+xml);base64,/.test(sheet ?? "")) image.src = sheet;
+  }
 
   function timedIndex(holds, elapsed, loop) {
     const duration = holds.reduce((a, b) => a + b, 0);
@@ -87,15 +103,23 @@ function spritePlayer(canvas, pet, fallback, onReady) {
     return index + (index === holds.length - 1 && !loop ? 0 : remaining / holds[index]);
   }
 
-  function frames(time, still) {
+  function frames(time, still, traveling) {
     const elapsed = Math.max(0, time - started);
     const frozen = still || action === "sleep";
     if (legacy) {
-      const clip = action === "hop" ? "high-five" : action;
+      const size = { columns: 8, w: image.naturalWidth / 8, h: image.naturalHeight / 11 };
+      if (directional && action === "sleep") {
+        return { ...size, angles: [directional.rest], index: 0, count: 1 };
+      }
+      if (directional && !still && Math.abs(heading) < 0.96 && ["walk", "idle", "turn", "retreat"].includes(action)) {
+        return { ...size, angles: directional.turn, index: Math.abs(heading) * (directional.turn.length - 1),
+          count: directional.turn.length };
+      }
+      const clip = { hop: "high-five", arrive: "walk", present: "greet", celebrate: "high-five", recover: "error", retreat: "walk" }[action] ?? action;
       const [row, count] = LEGACY_ROWS[clip] ?? LEGACY_ROWS.idle;
-      const index = frozen ? 0 : timedIndex(LEGACY_TIMING[clip] ?? LEGACY_TIMING.idle, elapsed, action !== "greet" && clip !== "high-five");
-      return { row, count, index, columns: 8,
-        w: image.naturalWidth / 8, h: image.naturalHeight / 11 };
+      const index = frozen ? 0 : timedIndex(LEGACY_TIMING[clip] ?? LEGACY_TIMING.idle,
+        clip === "walk" && Number.isFinite(traveling) ? traveling * 12 : elapsed * profile.pace, clip !== "greet" && clip !== "high-five");
+      return { ...size, row, count, index };
     }
     const holds = pet.durations;
     if (holds) {
@@ -104,20 +128,62 @@ function spritePlayer(canvas, pet, fallback, onReady) {
     return { row: 0, count: 1, index: 0, columns: 1, w: image.naturalWidth, h: image.naturalHeight };
   }
 
-  function paintFrame(frame, index, alpha, pose, composite) {
+  function paintFrame(frame, index, alpha, pose, composite, accent, feet) {
     const cell = index % frame.count;
     const w = frame.w;
     const height = frame.h;
     const factor = Math.min(82 / w, 84 / height);
+    celContext.setTransform(drawScale, 0, 0, drawScale, 0, 0);
+    celContext.clearRect(0, 0, PET_WIDTH, PET_HEIGHT);
+    celContext.save();
+    celContext.imageSmoothingEnabled = !legacy;
+    celContext.translate(60 + pose.lean * 0.7, 89 + pose.lift + pose.stretch * 1.8);
+    celContext.rotate((pose.tail + pose.stride * 0.13 + pose.paw * 0.14) * profile.bank);
+    const side = mirror && heading < 0 ? -1 : 1;
+    const perspective = 1 - (1 - Math.abs(heading)) * 0.27 * profile.depth;
+    const squash = form === "emblem" ? 0.12 : 0.31;
+    celContext.scale(side * perspective * (1 + pose.stretch * 0.14), 1 - pose.stretch * squash);
+    const shear = (1 - Math.abs(heading)) * (heading < 0 ? -1 : 1) * profile.depth * 0.065;
+    celContext.transform(1, 0, shear, 1, 0, 0);
+    const [row, column] = frame.angles?.[cell] ?? [frame.row + Math.floor(cell / frame.columns), cell % frame.columns];
+    const sx = column * w;
+    const sy = row * height;
+    // Contiguous mesh strips keep the artist's silhouette. The upper strips
+    // follow gaze and the trailing strips follow the secondary body motion.
+    if (form === "emblem") {
+      celContext.drawImage(image, sx, sy, w, height, -w * factor / 2, -height * factor, w * factor, height * factor);
+    } else for (let band = 0; band < 8; band++) {
+      const low = Math.round(height * band / 8);
+      const high = Math.round(height * (band + 1) / 8);
+      const at = (band + 0.5) / 8;
+      const tail = directional ? Math.max(0, 1 - Math.abs(at - directional.bias) * 3) : Math.sin(Math.PI * at);
+      const bend = (accent.gaze * 2.5 + accent.drag + pose.lean * profile.body) * (1 - at) ** 2 +
+        pose.tail * profile.drag * tail * 1.4;
+      const y = (low - height) * factor;
+      // Neighboring mesh rows share a raster pixel. Blend the finished cel
+      // once so fractional transforms don't expose or brighten the joins.
+      const span = high - low + (band === 7 ? 0 : Math.ceil(0.85 / factor));
+      if (band >= 6 && feet) {
+        const half = Math.floor(w / 2);
+        const flex = band === 7 ? 1 : 0.42;
+        celContext.drawImage(image, sx, sy + low, half, span,
+          -w * factor / 2 + bend + feet[0].x * flex, y - feet[0].lift * flex, half * factor, span * factor);
+        celContext.drawImage(image, sx + half, sy + low, w - half, span,
+          (half - w / 2) * factor + bend + feet[1].x * flex, y - feet[1].lift * flex, (w - half) * factor, span * factor);
+      } else {
+        celContext.drawImage(image, sx, sy + low, w, span,
+          -w * factor / 2 + bend, y, w * factor, span * factor);
+      }
+    }
+    celContext.restore();
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.globalCompositeOperation = composite;
-    ctx.imageSmoothingEnabled = !legacy;
-    ctx.translate(60 + pose.lean * 0.7, 89 + pose.lift + pose.stretch * 1.8);
-    ctx.rotate((pose.tail + pose.stride * 0.13 + pose.paw * 0.14) * 0.25);
-    ctx.scale(1 + pose.stretch * 0.14, 1 - pose.stretch * 0.31);
-    ctx.drawImage(image, cell % frame.columns * w, (frame.row + Math.floor(cell / frame.columns)) * height,
-      w, height, -w * factor / 2, -height * factor, w * factor, height * factor);
+    if (dark && composite === "source-over") {
+      ctx.shadowColor = "#eef3ff95";
+      ctx.shadowBlur = 5;
+    }
+    ctx.drawImage(cel, 0, 0, PET_WIDTH, PET_HEIGHT);
     ctx.restore();
   }
 
@@ -134,7 +200,7 @@ function spritePlayer(canvas, pet, fallback, onReady) {
       action = next;
       started = time;
     },
-    frame(time, still) {
+    frame(time, still, facing = 1, distance) {
       if (!image.complete) return;
       if (!image.naturalWidth || (legacy && (image.naturalWidth % 8 || image.naturalHeight % 11))) {
         fallback.frame(time, still);
@@ -142,21 +208,50 @@ function spritePlayer(canvas, pet, fallback, onReady) {
       }
       if (!painted) canvas.dataset.petArt = pet.id;
       const elapsed = Math.max(0, time - started);
-      const target = rigPose(action, still ? 0 : elapsed);
-      const mix = still ? 1 : easeOut(elapsed / 170);
+      const dt = Math.max(0, Math.min(40, time - lastTime));
+      lastTime = time;
+      heading = still ? facing : heading + (facing - heading) * (1 - Math.exp(-dt / 55));
+      const accent = act(action, time, still);
+      const traveling = ["walk", "arrive", "retreat"].includes(action);
+      const gait = traveling && Number.isFinite(distance) ? distance * 13 * profile.pace : elapsed;
+      const target = rigPose(action, still ? 0 : action === "walk" ? gait : elapsed);
+      if (traveling) {
+        target.lift *= profile.bounce;
+        if (profile.foot < 0.2) {
+          target.stride = 0;
+          target.lift -= still ? 0 : 2 + 1.5 * Math.sin(gait / 140);
+        }
+      }
+      target.lift += accent.lift;
+      target.lean += accent.lean;
+      target.stretch += accent.stretch;
+      const mix = still ? 1 : easeOut(elapsed / profile.settle);
       visible = Object.fromEntries(poseKeys.map((key) => [key, from[key] + (target[key] - from[key]) * mix]));
-      const frame = frames(time, still);
+      const frame = frames(time, still, traveling ? distance : undefined);
+      const feet = traveling && !legacy && !still && profile.foot >= 0.4 && Math.abs(heading) > 0.9
+        ? feetAt(Number.isFinite(distance) ? distance : elapsed / 20, profile.pace) : null;
       const first = Math.floor(frame.index);
-      const nextWeight = frame.count > 1 ? clampUnit((frame.index - first - 0.52) / 0.48) : 0;
+      const nextWeight = frame.angles ? frame.index - first :
+        frame.count > 1 ? clampUnit((frame.index - first - 0.52) / 0.48) : 0;
       const weight = transition ? mix : 1;
+      const expression = !frame.angles && expressions?.[action]?.[accent.beat];
+      const actingWeight = expression ? accent.amount * 0.88 : 0;
+      const baseWeight = weight * (1 - actingWeight);
       ctx.clearRect(0, 0, PET_WIDTH, PET_HEIGHT);
+      const shadow = Math.max(0.38, 1 + visible.lift * 0.045);
+      ctx.globalAlpha = shadow;
+      ellipse(ctx, 60, 90, 15 + shadow * 6, 2.2 + shadow * 0.6, "#171a3235");
+      ctx.globalAlpha = 1;
       if (weight < 1) {
         ctx.globalAlpha = 1 - weight;
         ctx.drawImage(snapshot, 0, 0, PET_WIDTH, PET_HEIGHT);
         ctx.globalAlpha = 1;
       }
-      paintFrame(frame, first, weight * (1 - nextWeight), visible, weight < 1 ? "lighter" : "source-over");
-      if (nextWeight) paintFrame(frame, first + 1, weight * nextWeight, visible, "lighter");
+      paintFrame(frame, first, baseWeight * (1 - nextWeight), visible, weight < 1 ? "lighter" : "source-over", accent, feet);
+      if (nextWeight) paintFrame(frame, first + 1, baseWeight * nextWeight, visible, "lighter", accent, feet);
+      if (actingWeight) {
+        paintFrame({ ...frame, angles: [expression] }, 0, weight * actingWeight, visible, "lighter", accent, feet);
+      }
       if (weight === 1) transition = false;
       painted = true;
     },

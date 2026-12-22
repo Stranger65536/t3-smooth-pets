@@ -40,11 +40,26 @@ function roamTarget(home, here, layout, radius, direction) {
   return null;
 }
 
+function returnStep(here, home, layout, radius) {
+  if (clearSegment(here, home, layout)) return home;
+  const offset = Math.min(112, Math.max(48, radius));
+  const middle = { x: (here.x + home.x) / 2, y: (here.y + home.y) / 2 };
+  const waypoints = [offset, offset * 1.5].flatMap((step) => [
+    { x: middle.x, y: middle.y + step }, { x: middle.x, y: middle.y - step },
+    { x: middle.x - step, y: middle.y }, { x: middle.x + step, y: middle.y },
+  ]);
+  return waypoints.find((point) => clearSegment(here, point, layout) && clearSegment(point, home, layout)) ?? null;
+}
+
 const PAIR_ACTIONS = [
   { pose: "high-five", duration: 640, gap: 32 },
   { pose: "bow", duration: 820, gap: 41 },
   { pose: "hop", duration: 780, gap: 45 },
 ];
+
+function contactForm(form) {
+  return form !== "hover" && form !== "emblem";
+}
 
 function pairTargets(first, second, layout, halfGap) {
   const side = Math.sign(second.x - first.x) || 1;
@@ -60,6 +75,8 @@ function createBehavior(placement) {
   let nextRoam = 0;
   let nextSocial = 0;
   let greetUntil = 0;
+  let hesitateUntil = 0;
+  let nextHomeAttempt = 0;
   let encounter = null;
   let walk = null;
   let direction = 1;
@@ -70,7 +87,7 @@ function createBehavior(placement) {
   let actorIdentity;
   let interactionRound = 0;
 
-  return function update(time, still, { status, options, partner, identity, seats = [], menuOpen = false }) {
+  return function update(time, still, { status, options, partner, identity, forms = [], seats = [], menuOpen = false }) {
     const { layout, position, held } = placement;
     if (homeGeneration !== placement.generation || homeValue !== options.home) {
       homeGeneration = placement.generation;
@@ -85,6 +102,8 @@ function createBehavior(placement) {
       nextRoam = time + options.roamEvery * 1000;
       nextSocial = time + options.socialEvery * 1000;
       greetUntil = 0;
+      hesitateUntil = 0;
+      nextHomeAttempt = 0;
       walk = null;
       encounter = null;
     }
@@ -133,15 +152,20 @@ function createBehavior(placement) {
       return pose("idle");
     }
     if (time - idleSince >= options.sleepAfter * 1000) {
-      if (Math.hypot(home.x - position.x, home.y - position.y) > 1 && clearSegment(position, home, layout)) {
-        walk = walkBetween(position, home, time);
-        face = Math.sign(home.x - position.x) || face;
-        return pose("walk");
+      if (time >= nextHomeAttempt && Math.hypot(home.x - position.x, home.y - position.y) > 1) {
+        const next = returnStep(position, home, layout, options.radius);
+        if (next) {
+          walk = walkBetween(position, next, time);
+          face = Math.sign(next.x - position.x) || face;
+          return pose("walk");
+        }
+        nextHomeAttempt = time + 1500;
       }
       return pose("sleep", "sleep");
     }
     if (partner && time >= nextSocial) {
-      const pair = PAIR_ACTIONS[interactionRound % PAIR_ACTIONS.length];
+      const choices = forms.every(contactForm) ? PAIR_ACTIONS : PAIR_ACTIONS.slice(1);
+      const pair = choices[interactionRound % choices.length];
       const targets = pairTargets(position, partner, layout, pair.gap * options.scale);
       nextSocial = time + options.socialEvery * 1000;
       greetUntil = time + 650;
@@ -164,8 +188,11 @@ function createBehavior(placement) {
         direction *= -1;
         return pose("walk");
       }
+      face = direction;
+      direction *= -1;
+      hesitateUntil = time + 240;
     }
-    return pose("idle");
+    return pose(time < hesitateUntil ? "turn" : "idle");
   };
 }
 

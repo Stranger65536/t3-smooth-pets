@@ -1,0 +1,25 @@
+# Windows animation review
+
+The local T3 Smooth Pets 0.5.0 candidate targets T3 Code 0.1.17 with the T3EX window overlay. The production replay runs offline from [prototype/production.html](prototype/production.html).
+
+## Art and motion
+
+- The four heroes preserve the source sprites and have individually selected turn, sleep, and sustained-state expression cels. Codex has a quick, weighted pivot. Clawd keeps a low scuttle. Moffy lifts and banks. Dafeiyu uses slower turns and trailing silhouette motion.
+- The 45 supplied mascots were rendered through 15 actions each. Contact sheets revealed seams between mesh bands and flipped lettering. The renderer overlaps the bands before blending and keeps emblem lettering facing forward. The two original companions continue to use the jointed renderer.
+- The rendering check establishes that the atlas cells, poses, and transitions paint at normal pet size. The stance test measures the local foot model. Separate visual sign-off is still needed for every authored hero angle, native foot drift, and unlabelled state recognition across the catalog. The current revision reuses original angle drawings and shared form rigs.
+
+Local review output is in `dist/production-review`. It includes the before/after hero poses, four hero videos, three full-catalog contact sheets, and the JSON clip matrix.
+
+## Windows checks
+
+The ZIP installed and upgraded from 0.4.2 in a disposable native profile. The overlay appeared in Settings at renderer scale factors of 1, 1.25, and 1.5. A pointer drag inside Settings saved a new home, and the home stayed in place when the selected provider changed to Claude. Right-click opened the pet menu without a greeting. A confirmation modal hid the overlay. All 47 native library previews painted and animated. All 47 could also be previewed in the active scene through the context picker. Escape restored the original pet.
+
+Lifecycle fixtures exercised a confirmed delegation, child waiting, child failure and cleanup, child completion and cleanup, and parent completion. Unit coverage includes missing terminal snapshots, duplicate and late events, quiet-mode suppression, interrupted paired motion, reduced-motion clock behavior, and a protected-control detour home.
+
+The authorized GPT-6-Luna run exercised the production ZIP with one real Codex subagent. The overlay showed startup, work with the child, and return to idle. The recorded child data contained a matching parent thread and run plus a parent node. That evidence supports the provider-native delegation signal. Read-only lifecycle traces retain status and field names without prompt or response contents.
+
+Six-second native samples measured p95 frame callback intervals of 4.3–4.4 ms with one pet, a pet and buddy, and a 15-child feed. The full-size crowd reached the 11-actor cap and displayed `+5` for the remaining children. A smaller Settings layout placed seven actors and displayed `+9`. These samples ran on a display producing callbacks near 240 Hz.
+
+The 30-second, single-actor replay at 60 Hz measured a p95 frame interval of 17 ms and a p95 JavaScript draw submission of 1.4 ms. The four-hero transition replay ran for 30 minutes and submitted 108,016 frames, with a 17 ms p95 interval and 3.7 ms p95 draw submission. These measurements describe renderer cadence and CPU submission. Native compositor presentation timing is a separate measurement.
+
+A separate 30-minute soak cycled through sustained idle, work, waiting, and sleep while all four hero rigs animated. It submitted 108,019 frames with a 17 ms p95 interval and 5.5 ms p95 draw submission across the four actors. Four memory snapshots showed one document, one frame, 1,252 DOM nodes, and 0.89–1.04 MB of used JavaScript heap. The browser stayed visible for both soaks.

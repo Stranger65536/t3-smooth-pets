@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T3 Smooth Pets – Production replay</title>
+<link rel="stylesheet" href="style.css">
+<main>
+  <header>
+    <h1>Production motion replay</h1>
+    <p>Compare how each mascot moves and responds to the same agent events.</p>
+    <div class="controls">
+      <button type="button" id="replay">Replay</button>
+      <button type="button" id="interruption">Test interruption</button>
+      <button type="button" id="sustained">Sustained acting</button>
+      <button type="button" id="next-pose">Next pose</button>
+      <button type="button" id="hide-cue" aria-pressed="false">Hide cue</button>
+      <output id="cue" aria-live="off"></output>
+    </div>
+  </header>
+  <div class="lanes" id="lanes"></div>
+</main>
+<script src="../motion.js"></script>
+<script src="../acting.js"></script>
+<script src="../choreography.js"></script>
+<script src="../behavior.js"></script>
+<script src="../library.js"></script>
+<script src="../catalog.js"></script>
+<script src="production.js"></script>
+</html>

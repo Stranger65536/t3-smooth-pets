@@ -7,6 +7,123 @@ const test = require("node:test");
 const { connectPetClock, frameIndex, frameTransition, rigPose } = require("../motion.js");
 const { homePoint, normalizedHome, safePoint } = require("../placement.js");
 const { sheetSize } = require("../library.js");
+const { reconcileCast, visibleCast, observeRun, parentCue } = require("../choreography.js");
+const { feetAt, makeActing, motionProfile } = require("../acting.js");
+
+test("production lifecycle holds terminal actors, deduplicates events, and never assumes success", () => {
+  let state = reconcileCast(null, [], "env:thread", 0);
+  state = reconcileCast(state, [{ id: "a", status: "pending", parentThreadId: "thread" }], "env:thread", 4, "thread");
+  assert.equal(state.events[0].kind, "delegate");
+  state = reconcileCast(state, [{ id: "a", status: "completed" }], "env:thread", 100);
+  assert.equal(state.events[0].kind, "success");
+  assert.equal(visibleCast(state.cast, 101, 2, false).visible.length, 1);
+  state = reconcileCast(state, [{ id: "a", status: "completed" }], "env:thread", 200);
+  assert.equal(state.events.length, 0);
+  assert.equal(visibleCast(state.cast, 2000, 2, false).visible.length, 0);
+  state = reconcileCast(state, [{ id: "b", status: "running" }], "env:thread", 2100);
+  assert.equal(state.events[0].kind, "join");
+  state = reconcileCast(state, [], "env:thread", 2200);
+  assert.equal(state.events[0].kind, "leave");
+  assert.equal(visibleCast(state.cast, 2201, 1, true).visible.length, 0);
+  state = reconcileCast(state, [{ id: "b", status: "failed" }], "env:new-thread", 2300);
+  assert.equal(state.events.length, 0);
+});
+
+test("production animation has deterministic non-repeating ambient beats and distinct forms", () => {
+  const profile = motionProfile({ form: "robot" });
+  const a = makeActing("desk-codex", profile);
+  const b = makeActing("desk-codex", profile);
+  const beats = new Set();
+  for (let t = 0; t <= 600000; t += 100) {
+    const x = a("work", t, false);
+    assert.deepEqual(x, b("work", t, false));
+    if (x.beat >= 0) beats.add(x.beat);
+  }
+  assert.equal(beats.size, 5);
+  assert.notDeepEqual(motionProfile({ form: "human" }), motionProfile({ form: "crab" }));
+  assert.equal(a("work", 600100, true).lift, 0);
+});
+
+test("three seeded ten-minute acting sequences vary in each eligible sustained state", () => {
+  const actionAt = (time) => ["idle", "work", "wait", "sleep"][Math.min(3, Math.floor(time / 150000))];
+  const trace = (id, form) => {
+    const actor = makeActing(id, motionProfile({ form }));
+    const beats = [];
+    let previous = -1;
+    for (let time = 0; time < 600000; time += 100) {
+      const action = actionAt(time);
+      const { beat } = actor(action, time, false);
+      if (beat !== previous && beat >= 0) beats.push({ action, beat, time });
+      previous = beat;
+    }
+    for (const [action, expected] of [["idle", 5], ["work", 5], ["wait", 4], ["sleep", 3]]) {
+      const matching = beats.filter((entry) => entry.action === action);
+      assert.equal(new Set(matching.map((entry) => entry.beat)).size, expected);
+      assert.ok(matching.every((entry, index) => entry.beat !== matching[index - 1]?.beat));
+    }
+    return beats;
+  };
+  const codex = trace("desk-codex", "robot");
+  assert.deepEqual(codex, trace("desk-codex", "robot"));
+  assert.notDeepEqual(codex, trace("desk-moffy", "hover"));
+  assert.notDeepEqual(codex, trace("desk-dafeiyu", "human"));
+});
+
+test("latest-run snapshots require an observed active run and theatre does not replay in quiet mode", () => {
+  const completed = { runStatus: "completed" };
+  let state = observeRun(null, completed, "one", 0, false);
+  assert.equal(state.event, null);
+  state = observeRun(state, { working: true, runStatus: "running" }, "one", 20, false);
+  state = observeRun(state, completed, "one", 30, false);
+  assert.equal(state.event.kind, "run-success");
+  const event = state.event;
+  assert.equal(observeRun(state, completed, "one", 40, false).event, event);
+  state = observeRun(state, completed, "one", 50, true);
+  assert.equal(observeRun(state, completed, "one", 60, false).event, null);
+  assert.equal(observeRun(state, completed, "two", 61, false).event, null);
+  state = observeRun(state, { working: true, runStatus: "running" }, "one", 70, false);
+  state = observeRun(state, { working: true, runStatus: "failed" }, "one", 71, false);
+  assert.equal(state.event, null);
+  assert.equal(observeRun(state, { runStatus: "failed" }, "one", 72, false).event.kind, "run-failure");
+});
+
+test("a terminal burst coalesces and a repeated or hidden snapshot cannot revive a ceremony", () => {
+  let state = reconcileCast(null, [], "thread", 0);
+  state = reconcileCast(state, [{ id: "first", status: "running" }, { id: "second", status: "running" }], "thread", 10);
+  assert.equal(parentCue(state.events, 10).group, 2);
+  assert.equal(parentCue(state.events, 5000), null);
+  assert.equal(parentCue([{ kind: "success", at: 0 }, { kind: "join", at: 50 }], 975), null);
+  state = reconcileCast(state, [{ id: "first", status: "running" }], "thread", 20);
+  assert.equal(state.events[0].kind, "leave");
+  state = reconcileCast(state, [{ id: "second", status: "failed" }], "thread", 25);
+  assert.equal(state.events[0].kind, "failure");
+  state = reconcileCast(state, [{ id: "second", status: "failed" }], "thread", 30, null, true);
+  assert.equal(state.cast.get("second").event, null);
+  state = reconcileCast(state, [], "thread", 40);
+  state = reconcileCast(state, [{ id: "second", status: "running" }], "thread", 50);
+  assert.equal(state.cast.size, 0);
+});
+
+test("provider-native delegation requires a matching thread, run, and parent node", () => {
+  const baseline = reconcileCast(null, [], "env:parent", 0);
+  const child = { id: "native", status: "running", threadId: "parent", runId: "run", parentNodeId: "node" };
+  assert.equal(reconcileCast(baseline, [child], "env:parent", 1, "parent").events[0].kind, "delegate");
+  assert.equal(reconcileCast(baseline, [{ ...child, runId: null }], "env:parent", 1, "parent").events[0].kind, "join");
+  assert.equal(reconcileCast(baseline, [{ ...child, threadId: "other" }], "env:parent", 1, "parent").events[0].kind, "join");
+});
+
+test("modeled foot contacts compensate root movement during the planted portion of each step", () => {
+  for (const form of ["human", "robot", "animal", "crab"]) {
+    const { pace } = motionProfile({ form });
+    const stride = 8 / pace;
+    for (const distance of [0.1, stride / 2, stride - 0.1]) {
+      const [planted, swing] = feetAt(distance, pace);
+      assert.ok(Math.abs(distance + planted.x - stride / 2) < 0.01);
+      assert.equal(planted.lift, 0);
+      assert.ok(swing.lift > 0);
+    }
+  }
+});
 
 test("a mascot switch keeps the legacy location and migrates it to a shared home", () => {
   const manifest = require("../plugin.json");
@@ -147,6 +264,25 @@ test("a roaming pet returns to its saved home to sleep and wakes immediately for
   assert.equal(tick(9632).main, "work");
 });
 
+test("a pet takes a reachable detour home when a protected control blocks its direct path", () => {
+  const { placement, input, tick } = behaviorFixture();
+  input.options.roamEvery = 90;
+  placement.position = { x: 420, y: 200 };
+  placement.layout.obstacles = [{ left: 380, right: 391, top: 234, bottom: 266 }];
+  assert.equal(playback.clearSegment(placement.position, { x: 240, y: 200 }, placement.layout), false);
+  tick(0);
+  assert.equal(tick(8000).main, "walk");
+  const sampled = [];
+  for (let time = 8100; time <= 14200; time += 100) {
+    tick(time);
+    sampled.push({ ...placement.position });
+  }
+  assert.ok(sampled.some(({ y }) => y > 200));
+  assert.ok(sampled.slice(1).every((point, index) => playback.clearSegment(sampled[index], point, placement.layout)));
+  assert.deepEqual(placement.position, { x: 240, y: 200 });
+  assert.equal(tick(14400).main, "sleep");
+});
+
 test("paired actions synchronize both poses and cancel if one actor disappears", () => {
   const { input, tick } = behaviorFixture();
   input.options.roamEvery = 20;
@@ -161,6 +297,18 @@ test("paired actions synchronize both poses and cancel if one actor disappears",
   assert.equal(tick(4446).main, "idle");
   input.status = "wait";
   assert.equal(tick(4462, true).main, "wait");
+});
+
+test("a floating buddy shares movement without a paw contact", () => {
+  const { input, tick } = behaviorFixture();
+  input.options.roamEvery = 20;
+  input.partner = { x: 360, y: 200 };
+  input.forms = ["robot", "hover"];
+  tick(0);
+  tick(4000);
+  const contact = tick(4430);
+  assert.equal(contact.main, "bow");
+  assert.equal(contact.buddy, "bow");
 });
 
 test("opening or dismissing a menu never starts an ambient greeting or moves the pet home", () => {

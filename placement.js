@@ -4,6 +4,7 @@ const DEFAULT_HOME = Object.freeze({ x: 0.87, y: 0.94 });
 const clampHome = (value) => Math.min(1, Math.max(0, value));
 const BODY = { left: 24, top: 12, right: 99, bottom: 88 };
 const MODALS = '[role="dialog"][aria-modal="true"], [role="alertdialog"], dialog:modal';
+const SETTINGS_SURFACE = '[role="dialog"][data-app-modal]:has([data-settings-page-scroll])';
 const CONTROLS = [
   "button", 'a[href]', "input", "select", "textarea", "summary", "[contenteditable]:not([contenteditable=false])",
   '[role="button"]', '[role="menu"]', '[role="listbox"]', '[role="combobox"]', '[role="tab"]',
@@ -110,7 +111,7 @@ function bindPlacement(element, readHome, saveHome, onLayout) {
     const visibleControls = new Set();
     let modal = false;
     for (const node of document.querySelectorAll(CONTROLS)) {
-      if (element.contains(node) || node.closest(".smooth-pets-picker")) continue;
+      if (element.contains(node) || node.closest(".smooth-pets-picker") || node.matches(SETTINGS_SURFACE)) continue;
       const rect = node.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0 || rect.right < left || rect.left > right || rect.bottom < top || rect.top > bottom) continue;
       const style = view.getComputedStyle(node);

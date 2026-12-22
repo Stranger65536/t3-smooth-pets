@@ -78,6 +78,24 @@ function rigPose(action, elapsed) {
       return { ...POSE, lift: -14 * flight, stretch: squash - 0.09 * flight, ears: -0.22 * flight, paw: 0.37 * flight, tail: 0.34 * flight };
     }
     case "error": return { ...POSE, lean: -3, stretch: 0.29, eyes: 0.6, ears: 0.2 };
+    case "arrive": {
+      const phase = clampUnit(elapsed / 520);
+      return { ...POSE, lift: -11 * Math.sin(Math.PI * phase), stretch: 0.28 * Math.sin(Math.PI * clampUnit((phase - 0.65) / 0.35)), lean: 6 * (1 - easeOut(phase)) };
+    }
+    case "present": {
+      const signal = Math.sin(Math.PI * clampUnit(elapsed / 780));
+      return { ...POSE, lean: 7 * signal, paw: 0.94 * signal, lift: -2 * signal, tail: -0.32 * signal };
+    }
+    case "celebrate": {
+      const phase = clampUnit(elapsed / 940);
+      const rebound = Math.abs(Math.sin(2 * Math.PI * phase));
+      return { ...POSE, lift: -11 * rebound * (1 - phase * 0.35), paw: 0.95 * Math.sin(Math.PI * phase), tail: 0.6 * rebound };
+    }
+    case "recover": {
+      const settle = easeOut(elapsed / 400);
+      return { ...POSE, lean: -6 * settle, stretch: 0.32 * settle, eyes: 0.55 * settle, ears: 0.26 * settle };
+    }
+    case "retreat": return { ...POSE, lean: -3, lift: -Math.abs(step) * 2, stride: step * 0.7 };
     default: return { ...POSE, lift: breath * 1.2, ears: breath * 0.035, tail: breath * 0.09 };
   }
 }
@@ -116,7 +134,7 @@ function frameTransition(previous, next) {
   return null;
 }
 
-function createPetPlayer(canvas, kind, color = "orange") {
+function createPetPlayer(canvas, kind, color = "orange", perform) {
   const document = canvas.ownerDocument;
   const scale = Math.min(3, Math.max(2, document.defaultView.devicePixelRatio || 1));
   canvas.width = Math.round(PET_WIDTH * scale);
@@ -137,7 +155,7 @@ function createPetPlayer(canvas, kind, color = "orange") {
   const isFramed = kind === "frames";
 
   function set(next, time, reset = false) {
-    if (!Object.hasOwn(FRAME_CLIPS, next) || (next === action && !reset)) return;
+    if ((isFramed && !Object.hasOwn(FRAME_CLIPS, next)) || (next === action && !reset)) return;
     if (reset) {
       visible = POSE;
       painted = false;
@@ -156,10 +174,18 @@ function createPetPlayer(canvas, kind, color = "orange") {
     drawKey = "";
   }
 
-  function frame(time, still = false) {
+  function frame(time, still = false, facing, distance) {
     const elapsed = Math.max(0, time - started);
     if (!isFramed) {
-      const target = rigPose(action, still ? (action === "high-five" ? 320 : 0) : elapsed);
+      const gait = action === "walk" && Number.isFinite(distance) ? distance * 13 : elapsed;
+      const target = rigPose(action, still ? (action === "high-five" ? 320 : 0) : gait);
+      if (perform) {
+        const accent = perform(action, time, still);
+        target.lift += accent.lift;
+        target.lean += accent.lean + accent.gaze * 1.2;
+        target.stretch += accent.stretch;
+        target.ears += accent.drag * 0.07;
+      }
       const blend = still ? 1 : easeOut(elapsed / 170);
       visible = Object.fromEntries(poseKeys.map((key) => [key, from[key] + (target[key] - from[key]) * blend]));
       paintPet(context, visible, color);

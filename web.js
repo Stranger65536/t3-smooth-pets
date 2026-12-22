@@ -34,9 +34,49 @@ function libraryOf(value) {
 
 function actionForChat(chat) {
   if (chat?.awaiting) return "wait";
-  if (chat?.working) return "work";
   if (chat?.error) return "error";
+  if (["preparing", "starting", "queued"].includes(chat?.runStatus)) return "present";
+  if (chat?.working) return "work";
   return "idle";
+}
+
+function castScope(chat) {
+  const key = chat?.threadKey?.threadId ?? chat?.threadKey;
+  return key ? `${chat?.threadKey?.environmentId ?? chat?.environmentId ?? ""}:${key}` : "";
+}
+
+function useCast(chat, quiet, limit, pets, assignments) {
+  const scope = castScope(chat);
+  const records = chat?.subagents ?? EMPTY;
+  const [state, setState] = useState(null);
+  const [run, setRun] = useState(null);
+  const [, setClock] = useState(0);
+  useLayoutEffect(() => {
+    setRun((previous) => observeRun(previous, chat, scope, performance.now(), quiet));
+  }, [scope, chat?.runStatus, chat?.working, chat?.awaiting, quiet]);
+  useLayoutEffect(() => {
+    setState((previous) => reconcileCast(previous, records, scope, performance.now(),
+      chat?.threadKey?.threadId ?? chat?.threadKey, quiet));
+  }, [records, scope, quiet]);
+  useLayoutEffect(() => {
+    if (!state || quiet) return;
+    const time = performance.now();
+    const timed = [...state.cast.values()].flatMap(({ event }) => event ? [event] : []);
+    if (run?.event) timed.push(run.event);
+    const timers = timed.filter(({ kind, at }) => at + CEREMONIES[kind].duration > time)
+      .map(({ kind, at }) => setTimeout(() => setClock(performance.now()), at + CEREMONIES[kind].duration - time + 30));
+    return () => timers.forEach(clearTimeout);
+  }, [state, run, quiet]);
+  if (!state || state.scope !== scope) return { visible: [], overflow: 0, waiting: false, cues: [] };
+  const allowed = new Map([...state.cast].flatMap(([id, record]) => {
+    const child = record.child;
+    const pet = resolvePet(pets, assignments, child.providerInstanceId ?? child.driver ?? "default", child.driver, child.model);
+    return pet ? [[id, { ...record, pet }]] : [];
+  }));
+  const cast = visibleCast(allowed, performance.now(), limit, quiet);
+  const cues = [...allowed.values()].flatMap(({ event }) => event ? [event] : []);
+  if (run?.scope === scope && run.event) cues.push(run.event);
+  return { ...cast, cues };
 }
 
 function seatsNear(home, layout, count, radius) {
@@ -65,13 +105,11 @@ function petMenu(pets, current, quiet) {
 }
 
 function previewPose(time) {
-  const phase = time % 5600;
-  if (phase < 850) return "idle";
-  if (phase < 1750) return "walk";
-  if (phase < 2600) return "work";
-  if (phase < 3500) return "greet";
-  if (phase < 4350) return "hop";
-  return "sleep";
+  const phase = time % 6900;
+  const face = phase >= 1650 && phase < 6000 ? -1 : 1;
+  const action = phase < 850 ? "idle" : phase < 1900 ? "walk" : phase < 2850 ? "work"
+    : phase < 3800 ? "wait" : phase < 4770 ? "greet" : phase < 5610 ? "celebrate" : "sleep";
+  return { action, face };
 }
 
 function MascotPicker({ picker, pets, preview, choose, cancel }) {
@@ -140,7 +178,7 @@ function Actor({ id, extra, label, openMenu }) {
   );
 }
 
-function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWaiting, scale, changePet }) {
+function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWaiting, scale, changePet, cues }) {
   const saved = useRef(home);
   const element = useRef(null);
   const layers = useRef(null);
@@ -170,6 +208,10 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
     let actorsById = new Map();
     let cachedGeneration;
     let seats = [];
+    let suppressThrough = -1;
+    const document = root.ownerDocument;
+    const suppress = () => { suppressThrough = document.defaultView.performance.now(); };
+    document.addEventListener("visibilitychange", suppress);
     const clock = connectPetClock(root.ownerDocument, (time, still) => {
       const current = input.current;
       if (!current) return;
@@ -184,8 +226,11 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
           if (previous?.node === node && previous.def === def) next.set(id, previous);
           else {
             const canvas = node.querySelector("canvas");
-            const rig = createPetPlayer(canvas, "rig", def.color);
-            next.set(id, { node, canvas, def, player: def.data || def.path ? spritePlayer(canvas, def, rig, () => scene.current?.clock.redraw()) : rig, arrival: time });
+            const sprite = Boolean(def.data || def.path);
+            const rig = createPetPlayer(canvas, "rig", def.color, sprite ? undefined : makeActing(def.id, motionProfile({ form: "animal" })));
+            if (!sprite) canvas.dataset.petArt = def.id;
+            next.set(id, { node, canvas, def, sprite, player: sprite ? spritePlayer(canvas, def, rig, () => scene.current?.clock.redraw()) : rig,
+              distance: 0, lastPoint: null });
           }
         }
         actorsById = next;
@@ -201,19 +246,55 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       }
       const buddy = current.actors[0]?.id === "companion" ? seats[0] : null;
       const frozen = still || current.options.quiet;
-      const result = behave(time, frozen, { status: current.action, identity: current.identity, options: { ...current.options, home: current.home, scale: current.scale }, partner: buddy, seats, menuOpen: Boolean(menu.current) });
-      function render(actor, pose, face) {
+      const now = root.ownerDocument.defaultView.performance.now();
+      const blocked = current.options.quiet || menu.current || placement.held;
+      if (blocked) suppressThrough = now;
+      const cue = blocked ? null : parentCue(current.cues, now, suppressThrough);
+      const forms = [current.pet.form, current.actors[0]?.pet.form];
+      const result = behave(time, frozen, { status: current.action, identity: current.identity, options: { ...current.options, home: current.home, scale: current.scale }, partner: buddy, forms, seats, menuOpen: Boolean(menu.current || cue) });
+      function render(actor, pose, face, point) {
         if (!actor) return;
         const waving = !menu.current && greeting.current?.id === actor.node.dataset.petActor;
         if (waving) pose = "greet";
         const previewing = current.previewActor === actor.node.dataset.petActor;
-        if (previewing) pose = previewPose(time - actor.arrival);
+        if (previewing) {
+          actor.previewStart ??= time;
+          const preview = previewPose(time - actor.previewStart);
+          pose = preview.action;
+          face = preview.face;
+        } else actor.previewStart = null;
+        const locomoting = pose === "walk" || pose === "arrive" || pose === "retreat";
+        if (point && actor.lastPoint && locomoting) {
+          actor.distance += Math.min(8, Math.hypot(point.x - actor.lastPoint.x, point.y - actor.lastPoint.y));
+        }
+        actor.lastPoint = point;
         actor.player.set(pose, time);
-        actor.player.frame(time, still || (frozen && !waving && !previewing));
-        actor.canvas.style.transform = `scale(${face * current.scale},${current.scale})`;
+        actor.player.frame(time, still || (frozen && !waving && !previewing), face,
+          locomoting && !previewing ? actor.distance / current.scale : undefined);
+        actor.canvas.style.transform = `scale(${(actor.sprite ? 1 : face) * current.scale},${current.scale})`;
         if (actor.node.dataset.petState !== pose) actor.node.dataset.petState = pose;
       }
-      render(main, result.main, result.face);
+      const ceremony = root.querySelector("[data-pet-ceremony]");
+      const mainCue = cue && current.action !== "wait" &&
+        (current.action !== "error" || cue.kind === "run-failure");
+      ceremony.hidden = !mainCue;
+      const text = mainCue && (cue.group > 1 ? "Subagent activity" : CEREMONIES[cue.kind].label);
+      if (text && ceremony.textContent !== text) ceremony.textContent = text;
+      const partnerIndex = mainCue ? current.actors.findIndex((actor) => actor.event?.key === cue.key) : -1;
+      const partnerSeat = partnerIndex < 0 ? null : seats[partnerIndex];
+      const partnerDirection = partnerSeat && placement.position
+        ? Math.sign(partnerSeat.x - placement.position.x) || 1 : result.face;
+      const parentStage = mainCue ? ceremonyAt(cue, now - cue.at, partnerDirection, false) : null;
+      const canMeet = partnerSeat && placement.position &&
+        Math.abs(partnerSeat.y - placement.position.y) < 20 && !current.options.pinned && !still;
+      const meeting = canMeet && { x: placement.position.x + partnerDirection * 67 * current.scale, y: partnerSeat.y };
+      const safeMeeting = meeting && clearSegment(partnerSeat, meeting, layout) ? meeting : null;
+      const canTouch = contactForm(current.pet.form) && contactForm(current.actors[partnerIndex]?.pet.form);
+      const gesture = cue?.kind === "success" && safeMeeting
+        ? !canTouch ? "bow" : actingSeed(cue.childId) % 2 === 1 ? "high-five" : "celebrate"
+        : "celebrate";
+      const mainPose = cue?.kind === "success" ? parentStage?.marker || still ? gesture : "present" : CEREMONIES[cue?.kind]?.pose;
+      render(main, mainCue ? mainPose : result.main, partnerDirection, placement.position);
       current.actors.forEach((actor, index) => {
         const view = actorsById.get(actor.id);
         if (!view) return;
@@ -221,10 +302,29 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         const show = Boolean(point && placement.position && !placement.held);
         view.node.hidden = !show;
         if (!show) return;
-        const pose = actor.id === "companion" ? result.buddy : !menu.current && !frozen && time - view.arrival < 550 && actor.action === "work" ? "greet" : actor.action;
-        view.node.style.transform = `translate3d(${point.x}px,${point.y}px,0)`;
-        render(view, pose, actor.id === "companion" ? result.buddyFace : -1);
+        const direction = Math.sign(point.x - placement.position.x) || 1;
+        const stage = ceremonyAt(actor.event, now - (actor.event?.at ?? now), direction,
+          frozen || Boolean(menu.current) || actor.event?.at <= suppressThrough ||
+          current.action === "wait" || current.action === "error");
+        const goal = goodMeeting(actor) ? safeMeeting : point;
+        const shifted = { x: point.x + stage.x + (goal.x - point.x) * (stage.approach ?? 0), y: point.y };
+        const shown = shifted.x !== point.x && clearSegment(point, shifted, layout) ? shifted : point;
+        const pose = actor.id === "companion" ? result.buddy : stage.marker && goodMeeting(actor) ? gesture : stage.pose ?? actor.action;
+        view.node.style.transform = `translate3d(${shown.x}px,${shown.y}px,0)`;
+        view.node.style.opacity = String(stage.opacity);
+        render(view, pose, actor.id === "companion" ? result.buddyFace : -direction, shown);
       });
+      function goodMeeting(actor) {
+        return safeMeeting && cue?.kind === "success" && actor.event?.key === cue.key;
+      }
+      const marker = layers.current.querySelector("[data-pet-result]");
+      const markContact = mainCue && cue.kind === "success" && parentStage.marker && safeMeeting;
+      marker.hidden = !markContact;
+      if (markContact) {
+        const x = (safeMeeting.x + placement.position.x) / 2 + PET_WIDTH * current.scale / 2;
+        const y = safeMeeting.y + PET_HEIGHT * current.scale * 0.38;
+        marker.style.transform = `translate3d(${x}px,${y}px,0) rotate(45deg)`;
+      }
       const clipped = current.actors.slice(seats.length).filter((actor) => actor.id !== "companion").length;
       const badge = layers.current.querySelector("[data-pet-overflow]");
       badge.hidden = !placement.position || current.overflow + clipped === 0;
@@ -241,6 +341,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       if (greeting.current) clearTimeout(greeting.current.timer);
       greeting.current = null;
       menu.current = null;
+      document.removeEventListener("visibilitychange", suppress);
       clock.dispose();
       placement.dispose();
       scene.current = null;
@@ -253,7 +354,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
     input.current = {
       pet: previewActor === "main" ? preview : pet,
       actors: previewActor && previewActor !== "main" ? actors.map((actor) => actor.id === previewActor ? { ...actor, pet: preview } : actor) : actors,
-      home, options, action, scale, overflow, previewActor,
+      home, options, action, scale, overflow, previewActor, cues,
       identity: `${chat?.environmentId ?? ""}:${chat?.threadKey?.threadId ?? chat?.threadKey ?? ""}` };
     scene.current.clock.setStill(options.quiet && !greeting.current && !picker);
     scene.current.clock.redraw();
@@ -316,11 +417,13 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         }
       } },
       h(Actor, { id: "main", openMenu }),
-      action !== "idle" && h("span", { className: "smooth-pets-tag" }, { work: "Working", wait: "Waiting", error: "Error" }[action]),
+      h("span", { "data-pet-ceremony": "", className: "smooth-pets-ceremony", hidden: true }),
+      action !== "idle" && h("span", { className: "smooth-pets-tag" }, { work: "Working", wait: "Waiting", error: "Error", present: "Starting" }[action]),
       saveError && h("span", { role: "status", className: "smooth-pets-save-error" }, "Pet home couldn’t be saved."),
     ),
     h("div", { ref: layers, className: "smooth-pets-layer" },
       ...actors.map((actor) => h(Actor, { key: actor.id, id: actor.id, extra: true, label: actor.label, openMenu })),
+      h("span", { "data-pet-result": "", className: "smooth-pets-result", hidden: true, "aria-hidden": true }),
       h("span", { className: "smooth-pets-overflow", "data-pet-overflow": "", title: overflowWaiting ? "A subagent needs attention" : "More subagents", "data-waiting": overflowWaiting }),
     ),
     picker && h(MascotPicker, { picker, pets, preview: setTemporary, cancel: dismissPicker, choose: (id) => {
@@ -351,15 +454,12 @@ function WindowPets({ chat }) {
       host.storage.set(MAIN_HOME_KEY, initialHome.current).catch(() => {});
     }
   }, [home]);
-  const eligible = (chat?.subagents ?? []).map((child) => ({
-    ...child, pet: resolvePet(pets, assignments, child.providerInstanceId ?? child.driver ?? "default", child.driver, child.model),
-  })).filter((child) => child.pet);
-  const { visible, overflow, waiting } = activeSubagents(eligible, options.visibleSubagents);
-  const actors = visible.map((child) => ({
-    id: `child:${chat?.environmentId ?? ""}:${chat?.threadKey?.threadId ?? chat?.threadKey ?? ""}:${child.id}`,
-    pet: child.pet,
-    action: child.status === "waiting" ? "wait" : "work",
-    label: child.status === "waiting" ? "Waiting" : child.status === "pending" ? "Queued" : "Working",
+  const { visible, overflow, waiting, cues } = useCast(chat, options.quiet || options.hidden, options.visibleSubagents, pets, assignments);
+  const actors = visible.map(({ child, pet, phase, event }) => ({
+    id: `child:${castScope(chat)}:${child.id}`,
+    pet, event,
+    action: phase === "wait" ? "wait" : phase === "work" || phase === "queued" ? "work" : "idle",
+    label: { wait: "Waiting", queued: "Queued", work: "Working", success: "Finished", failure: "Failed", cancel: "Stopped" }[phase],
   }));
   if (options.playmateEnabled && actors.length === 0 && overflow === 0 && pet) {
     const buddy = pets.find((candidate) => candidate.id === options.buddyPet) ??
@@ -388,7 +488,7 @@ function WindowPets({ chat }) {
   return h(host.React.Fragment, null,
     h("span", { "data-smooth-pets-owner": "", hidden: true }),
     options.hidden || !pet ? null : h(PetScene, { chat, options, pet, pets, home, actors: shown, overflow,
-      overflowWaiting: waiting, scale: options.scale, changePet }),
+      overflowWaiting: waiting, scale: options.scale, changePet, cues }),
   );
 }
 
@@ -409,8 +509,9 @@ function LiveLibrary({ pets, remove, ui }) {
     const players = new Map();
     const clock = connectPetClock(node.ownerDocument, (time, still) => {
       for (const { player, start } of players.values()) {
-        player.set(still ? "idle" : previewPose(time - start), time);
-        player.frame(time, still);
+        const preview = previewPose(time - start);
+        player.set(still ? "idle" : preview.action, time);
+        player.frame(time, still, still ? 1 : preview.face);
       }
     });
     const observer = new node.ownerDocument.defaultView.IntersectionObserver((entries) => {
@@ -420,8 +521,10 @@ function LiveLibrary({ pets, remove, ui }) {
         } else if (!players.has(target)) {
           const pet = pets.find((item) => item.id === target.dataset.libraryPet);
           if (!pet) continue;
-          const rig = createPetPlayer(target, "rig", pet.color);
-          const player = pet.path || pet.data ? spritePlayer(target, pet, rig, () => {
+          const sprite = Boolean(pet.path || pet.data);
+          const rig = createPetPlayer(target, "rig", pet.color, sprite ? undefined : makeActing(pet.id, motionProfile({ form: "animal" })));
+          if (!sprite) target.dataset.petArt = pet.id;
+          const player = sprite ? spritePlayer(target, pet, rig, () => {
             if (players.get(target)?.player === player) clock.redraw();
           }) : rig;
           players.set(target, { player, start: clock.time });
