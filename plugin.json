@@ -2,7 +2,7 @@
   "id": "t3-smooth-pets",
   "name": "T3 Smooth Pets",
   "description": "An animated window companion with a saved home.",
-  "version": "0.5.8",
+  "version": "0.5.9",
   "apiVersion": 2,
   "permissions": [
     "ui"
@@ -15,6 +15,8 @@
       "choreography.js",
       "theatrics.js",
       "behavior.js",
+      "calico.js",
+      "creature.js",
       "library.js",
       "catalog.js",
       "web.js"
@@ -64,7 +66,6 @@
     "mascots/extra-brand-icons-cursor.webp",
     "mascots/extra-brand-icons-gemini-color.webp",
     "mascots/extra-brand-icons-opencode.webp",
-    "mascots/extra-opencode-buddy-presets.webp",
     "mascots/desk-codex.webp",
     "mascots/desk-clawd.webp",
     "mascots/desk-moffy.webp",

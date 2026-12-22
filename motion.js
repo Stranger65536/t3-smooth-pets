@@ -14,17 +14,17 @@ function ellipse(context, x, y, rx, ry, fill, rotation = 0) {
   context.fill();
 }
 
-function sleepTransform(context, pose, side = 1, wide = false) {
+function sleepTransform(context, pose, side = 1, wide = false, physics) {
   const settle = pose.recline ?? 0;
   if (settle <= 0) return;
   // Compress in screen space after rolling, so the silhouette settles against
   // its shadow instead of rotating around the edge of the canvas.
   context.translate(60, 50 + 17 * settle);
-  const squash = wide ? 0.49 : 0.42;
+  const squash = physics?.[4] ?? (wide ? 0.49 : 0.42);
   context.scale(1 + 0.035 * settle, 1 - (squash - pose.stretch * 0.12) * settle);
   // A wide shell is already horizontal. Tip it onto a flank without standing
   // the pet on one claw.
-  context.rotate(-side * (wide ? 0.38 : 1.38) * settle);
+  context.rotate(-side * (physics?.[3] ?? (wide ? 0.38 : 1.38)) * settle);
   context.translate(-60, -50);
 }
 
@@ -62,7 +62,7 @@ function paintSleepLetters(ctx, time, still, settle, side = 1, flipGlyph = false
 }
 
 // Both prototypes share the same original character design and feet baseline.
-function paintPet(context, pose, color) {
+function paintPet(context, pose, color, physics) {
   context.clearRect(0, 0, PET_WIDTH, PET_HEIGHT);
   const { lift, lean, stretch, ears, stride, paw, eyes, tail } = pose;
   const bodyY = 70 + lift + stretch * 8;
@@ -74,7 +74,7 @@ function paintPet(context, pose, color) {
 
   ellipse(context, 60, 89, 32 + lift * 0.35, 4, "#22283c35");
   context.save();
-  sleepTransform(context, pose);
+  sleepTransform(context, pose, 1, false, physics);
   context.save();
   context.translate(38, bodyY + 4);
   context.rotate(-0.49 + tail);
@@ -209,6 +209,7 @@ function createPetPlayer(canvas, kind, color = "orange", perform, displayScale =
   let painted = false;
   let drawKey = "";
   const isFramed = kind === "frames";
+  const physics = typeof MASCOT_PHYSICS === "undefined" ? null : MASCOT_PHYSICS[color === "blue" ? "brook" : "ember"];
 
   function set(next, time, reset = false) {
     if ((isFramed && !Object.hasOwn(FRAME_CLIPS, next)) || (next === action && !reset)) return;
@@ -235,6 +236,9 @@ function createPetPlayer(canvas, kind, color = "orange", perform, displayScale =
     if (!isFramed) {
       const gait = action === "walk" && Number.isFinite(distance) ? distance * 13 : elapsed;
       const target = rigPose(action, still ? (action === "high-five" ? 320 : 0) : gait);
+      if (!still && physics && ["walk", "retreat"].includes(action)) {
+        Object.assign(target, mascotStride(physics, distance ?? elapsed / 20));
+      }
       if (perform) {
         const accent = perform(action, time, still);
         target.lift += accent.lift;
@@ -244,7 +248,7 @@ function createPetPlayer(canvas, kind, color = "orange", perform, displayScale =
       }
       const blend = still ? 1 : easeOut(elapsed / (action === "sleep" || from.recline ? 540 : 170));
       visible = Object.fromEntries(poseKeys.map((key) => [key, from[key] + (target[key] - from[key]) * blend]));
-      paintPet(context, visible, color);
+      paintPet(context, visible, color, physics);
       paintSleepLetters(context, time, still, visible.recline, 1, facing < 0);
       return;
     }

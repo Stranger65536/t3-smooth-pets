@@ -119,8 +119,10 @@ function seatsNear(home, layout, actors, options) {
 }
 
 function petMenu(pets, current, quiet) {
+  const names = new Intl.Collator(undefined, { sensitivity: "base" });
+  const sorted = [...pets].sort((left, right) => names.compare(left.name, right.name));
   return [
-    { id: "switch", label: "Switch pet", icon: "refresh-cw", children: pets.map((pet) => ({
+    { id: "switch", label: "Switch pet", icon: "refresh-cw", children: sorted.map((pet) => ({
       id: `pet:${pet.id}`, label: pet.name, checked: pet.id === current,
     })) },
     { id: "greet", label: "Say hi", icon: "message-square" },
@@ -157,7 +159,7 @@ function menuPoint(rect, view, width = 192, height = 0) {
   };
 }
 
-function observePetMenu(document, rect, pets, preview) {
+function observePetMenu(document, rect, choices, preview) {
   const view = document.defaultView;
   const selector = ".dropdown-glass[role=menu]";
   const itemSelector = '[role="menuitemradio"],[role="menuitemcheckbox"],[role="menuitem"]';
@@ -185,8 +187,8 @@ function observePetMenu(document, rect, pets, preview) {
     const panel = item?.closest(selector);
     const index = root && panel && panel !== root && !existing.has(panel)
       ? [...panel.querySelectorAll(itemSelector)].indexOf(item) : -1;
-    const pet = pets[index];
-    preview(pet && item.textContent.trim() === pet.name ? pet.id : null);
+    const choice = choices[index];
+    preview(choice && item.textContent.trim() === choice.label ? choice.id.slice(4) : null);
   }
 
   const listener = { capture: true, signal: events.signal };
@@ -482,13 +484,14 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
     if (!runtime) return;
     const document = event.currentTarget.ownerDocument;
     const rect = event.currentTarget.getBoundingClientRect();
-    const dispose = observePetMenu(document, rect, pets, (petId) => {
+    const items = petMenu(pets, targetPet.id, options.quiet);
+    const dispose = observePetMenu(document, rect, items[0].children, (petId) => {
       setTemporary((previous) => previous?.petId === petId || (!previous && !petId) ? previous :
         petId ? { actorId: id, petId } : null);
     });
     menu.current = { dispose };
     runtime.clock.redraw();
-    const choice = await host.contextMenu(petMenu(pets, targetPet.id, options.quiet),
+    const choice = await host.contextMenu(items,
       menuPoint(rect, document.defaultView)).catch(() => null);
     dispose();
     if (scene.current !== runtime) return;

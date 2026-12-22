@@ -41,7 +41,6 @@ const MASCOT_CATALOG = [
   {"id":"extra-brand-icons-cursor","name":"Cursor (icon)","path":"mascots/extra-brand-icons-cursor.webp","source":"extras/brand-icons/cursor.png","form":"emblem"},
   {"id":"extra-brand-icons-gemini-color","name":"Gemini Color (icon)","path":"mascots/extra-brand-icons-gemini-color.webp","source":"extras/brand-icons/gemini-color.png","form":"emblem"},
   {"id":"extra-brand-icons-opencode","name":"Opencode (icon)","path":"mascots/extra-brand-icons-opencode.webp","source":"extras/brand-icons/opencode.png","form":"emblem"},
-  {"id":"extra-opencode-buddy-presets","name":"Buddy Presets","path":"mascots/extra-opencode-buddy-presets.webp","source":"extras/OpenCode/Buddy-presets.png","form":"bird"},
   {"id":"desk-codex","name":"Codex","path":"mascots/desk-codex.webp","source":"t3x-desk-pets/pets/codex/sheet.webp","legacy":true,"form":"robot"},
   {"id":"desk-clawd","name":"Clawd","path":"mascots/desk-clawd.webp","source":"t3x-desk-pets/pets/claude/sheet.webp","legacy":true,"form":"crab"},
   {"id":"desk-moffy","name":"Moffy","path":"mascots/desk-moffy.webp","source":"t3x-desk-pets/pets/gemini/sheet.webp","legacy":true,"form":"hover"},

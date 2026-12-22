@@ -29,6 +29,75 @@ const HERO_ACTING = Object.freeze({
     work: [[7, 1], [7, 4], [7, 2], [7, 3], [8, 4]], wait: [[6, 1], [6, 5], null, [10, 1], [6, 3]] },
 });
 
+// Gait, step/sweep length, suspension, sleep roll (radians), and sleep squash.
+// These are chosen against the character's local silhouette and resting side.
+const MASCOT_PHYSICS = Object.freeze({
+  "archive-codex": ["servo", 18, 2.7, 1.12, 0.32],
+  "archive-claude": ["scuttle", 13, 1.3, 0.32, 0.40],
+  "archive-copilot": ["glide", 46, 4.2, 0.51, 0.40],
+  "archive-kiro": ["drift", 55, 5.6, 0.26, 0.60],
+  "archive-cline": ["servo", 20, 1.7, 0.94, 0.25],
+  "archive-roo": ["bound", 26, 11, 0.36, 0.38],
+  "archive-goose": ["flap", 32, 7.2, 0.34, 0.36],
+  "archive-cursor": ["prowl", 22, 2.1, 0.57, 0.33],
+  "archive-gemini": ["drift", 61, 4.0, 0.07, 0.63],
+  "archive-opencode": ["waddle", 15, 2.8, 0.46, 0.38],
+  "archive-deepseek": ["glide", 34, 5.3, 0.17, 0.17],
+  "archive-openclaw": ["scuttle", 16, 1.6, 0.50, 0.35],
+  "archive-trae": ["servo", 22, 2.0, 0.95, 0.51],
+  "archive-codebuddy": ["bound", 20, 4.2, 0.82, 0.27],
+  "archive-hermes": ["stride", 29, 2.8, 1.30, 0.39],
+  "archive-pi": ["waddle", 22, 2.1, 1.14, 0.44],
+  "archive-antigravity": ["glide", 53, 6.5, 0.73, 0.49],
+  "archive-kimi": ["stride", 20, 2.3, 0.79, 0.55],
+  "archive-qwen": ["roll", 28, 3.2, 0.63, 0.33],
+  "archive-windsurf": ["glide", 59, 4.2, 0.22, 0.48],
+  "extra-deepseek-desktop-whale": ["glide", 62, 3.4, 0.42, 0.36],
+  "extra-deepseek-blue-whale": ["glide", 46, 7.2, 0.57, 0.39],
+  "extra-brand-icons-pi": ["stride", 25, 3.1, 0.96, 0.43],
+  "extra-brand-icons-antigravity-color": ["flap", 37, 5.3, 0.32, 0.59],
+  "extra-brand-icons-openclaw-color": ["scuttle", 16, 1.7, 0.41, 0.43],
+  "extra-codex-dewey": ["bound", 16, 4.8, 0.49, 0.50],
+  "extra-codex-fireball": ["bound", 16, 6.2, 0.35, 0.64],
+  "extra-codex-rocky": ["roll", 26, 2.2, 0.61, 0.19],
+  "extra-codex-seedy": ["bound", 24, 6.2, 0.79, 0.46],
+  "extra-codex-stacky": ["servo", 23, 1.6, 0.18, 0.53],
+  "extra-codex-bsod": ["servo", 21, 1.2, 0.91, 0.28],
+  "extra-codex-null-signal": ["drift", 61, 3.8, 0.43, 0.25],
+  "extra-claude-code-clawd-thinking": ["scuttle", 19, 1.1, 0.26, 0.38],
+  "extra-claude-code-clawd-typing": ["scuttle", 15, 1.7, 0.28, 0.40],
+  "extra-claude-code-clawd-building": ["scuttle", 20, 1.9, 0.38, 0.36],
+  "extra-claude-code-clawd-headphones-groove": ["scuttle", 14, 2.4, 0.31, 0.40],
+  "extra-claude-code-clawd-juggling": ["scuttle", 15, 1.9, 0.39, 0.38],
+  "extra-brand-icons-cursor": ["roll", 24, 2.1, 0.66, 0.21],
+  "extra-brand-icons-gemini-color": ["bound", 27, 8.2, 0.58, 0.49],
+  "extra-brand-icons-opencode": ["servo", 20, 2.1, 0.78, 0.21],
+  "desk-codex": ["servo", 21, 2.4, 1.38, 0.42],
+  "desk-clawd": ["scuttle", 14, 1.5, 0.38, 0.49],
+  "desk-moffy": ["bound", 26, 7.4, 1.29, 0.43],
+  "desk-dafeiyu": ["stride", 18, 1.9, 1.38, 0.40],
+  ember: ["bound", 24, 5.0, 1.3, 0.43],
+  brook: ["prowl", 25, 2.2, 1.41, 0.47],
+});
+
+function mascotStride(physics, distance) {
+  const [gait, length, height] = physics;
+  const p = distance / length * Math.PI * 2;
+  const stride = Math.sin(p);
+  const rise = Math.abs(stride);
+  switch (gait) {
+    case "servo": return { lift: -height * rise ** 3, stride, lean: 1.8 + 0.5 * stride, tail: stride * 0.07 };
+    case "scuttle": return { lift: -height * Math.abs(Math.sin(p * 2)), stride, lean: 0.8 * stride, tail: stride * 0.09 };
+    case "waddle": return { lift: -height * rise, stride, lean: 2.4 * stride, tail: -0.38 * stride };
+    case "drift": return { lift: -height * (0.6 + 0.4 * Math.sin(p - 0.75)), stride: 0, lean: 0.9, tail: 0.28 * stride };
+    case "glide": return { lift: -height * (0.6 + 0.4 * stride), stride: 0, lean: 3, tail: 0.31 * Math.cos(p) };
+    case "flap": return { lift: -height * (0.35 + 0.65 * rise), stride, lean: 3.8 + stride * 1.4, tail: stride * 0.42 };
+    case "roll": return { lift: -height * rise, stride: 0, lean: stride * 2, tail: stride * 0.51 };
+    case "bound": return { lift: -height * Math.max(0, stride), stride, lean: 3.4, tail: -0.25 * Math.cos(p) };
+    default: return { lift: -height * rise, stride, lean: gait === "prowl" ? 2.5 : 4, tail: -0.21 * stride };
+  }
+}
+
 function motionProfile(pet) {
   const form = pet.form ?? (pet.legacy || pet.data ? "animal" : "emblem");
   const profile = FORM_MOTION[form] ?? FORM_MOTION.emblem;
@@ -110,4 +179,4 @@ function makeActing(id, profile) {
   };
 }
 
-if (typeof module === "object" && module.exports) module.exports = { motionProfile, makeActing, feetAt, awayFromViewer, HERO_DIRECTIONS, HERO_REAR_CELS, HERO_ACTING };
+if (typeof module === "object" && module.exports) module.exports = { motionProfile, makeActing, feetAt, awayFromViewer, mascotStride, MASCOT_PHYSICS, HERO_DIRECTIONS, HERO_REAR_CELS, HERO_ACTING };

@@ -8,7 +8,7 @@ const { connectPetClock, frameIndex, frameTransition, rigPose } = require("../mo
 const { homePoint, normalizedHome, safePoint } = require("../placement.js");
 const { sheetSize } = require("../library.js");
 const { reconcileCast, visibleCast, observeRun, parentCue } = require("../choreography.js");
-const { feetAt, makeActing, motionProfile, awayFromViewer } = require("../acting.js");
+const { feetAt, makeActing, motionProfile, awayFromViewer, mascotStride, MASCOT_PHYSICS } = require("../acting.js");
 
 test("production lifecycle holds terminal actors, deduplicates events, and never assumes success", () => {
   let state = reconcileCast(null, [], "env:thread", 0);
@@ -164,16 +164,16 @@ test("a mascot switch keeps the legacy location and migrates it to a shared home
   assert.equal(switchedBuddy.pet.id, "desk-clawd");
 });
 
-test("the shipped catalog declares all 45 assets and chooses one pet by default", () => {
+test("the shipped catalog declares all 44 assets and chooses one pet by default", () => {
   const root = path.join(__dirname, "..");
   const manifest = require("../plugin.json");
   const source = manifest.entries.web.map((entry) => fs.readFileSync(path.join(root, entry), "utf8")).join("\n");
   const host = { React: {}, register() {}, settings() {} };
-  const { catalog, prefs, resolve, menu } = new Function("host", source +
-    "\nreturn { catalog: MASCOT_CATALOG, prefs: preferencesOf, resolve: resolvePet, menu: petMenu };")(host);
-  assert.equal(catalog.length, 45);
+  const { catalog, companions, prefs, resolve, menu } = new Function("host", source +
+    "\nreturn { catalog: MASCOT_CATALOG, companions: COMPANIONS, prefs: preferencesOf, resolve: resolvePet, menu: petMenu };")(host);
+  assert.equal(catalog.length, 44);
   assert.deepEqual(catalog.map((pet) => pet.path), manifest.assets);
-  assert.equal(new Set(catalog.map((pet) => pet.id)).size, 45);
+  assert.equal(new Set(catalog.map((pet) => pet.id)).size, 44);
   for (const file of manifest.assets) assert.ok(fs.statSync(path.join(root, file)).size > 0);
   assert.equal(prefs({ companion: true }).playmateEnabled, false);
   assert.equal(prefs({ playmateEnabled: true }).playmateEnabled, true);
@@ -187,6 +187,13 @@ test("the shipped catalog declares all 45 assets and chooses one pet by default"
   assert.equal(prefs({ scale: 8, subagentScale: 0.1 }).subagentScale, 0.4);
   assert.equal(resolve(catalog, { codex: "none" }, "codex"), null);
   const items = menu(catalog, "desk-clawd", true);
+  const mixed = menu([{ id: "z", name: "Zebra" }, { id: "b", name: "bear" }, { id: "a", name: "Alpaca" }], "b", false);
+  assert.deepEqual(mixed[0].children.map(({ label }) => label), ["Alpaca", "bear", "Zebra"]);
+  assert.ok(!catalog.some(({ id }) => id === "extra-opencode-buddy-presets"));
+  assert.deepEqual(Object.keys(MASCOT_PHYSICS).sort(), [...catalog, ...companions].map(({ id }) => id).sort());
+  const sample = (id) => Array.from({ length: 12 }, (_, i) => mascotStride(MASCOT_PHYSICS[id], i * 2));
+  assert.notDeepEqual(sample("archive-copilot"), sample("archive-kiro"));
+  assert.notDeepEqual(sample("archive-opencode"), sample("archive-pi"));
   assert.deepEqual(items.map((item) => item.id), ["switch", "greet", "quiet", "settings", "hide"]);
   assert.deepEqual(items[0].children.find((item) => item.checked), { id: "pet:desk-clawd", label: "Clawd", checked: true });
   assert.equal(items[2].checked, true);
@@ -200,6 +207,20 @@ test("legacy sheet dimensions can be rejected before bitmap decoding", () => {
   png.writeUInt32BE(2288, 20);
   assert.deepEqual(sheetSize(png), [1536, 2288]);
   assert.deepEqual(sheetSize(png.subarray(0, 23)), []);
+});
+
+test("Calico alternates planted paws, loads the pounce, then compresses on landing", () => {
+  const { calicoStep, calicoJump } = require("../calico.js");
+  const planted = calicoStep(3, 0);
+  const advanced = calicoStep(6, 0);
+  assert.equal(planted.y, 0);
+  assert.equal(advanced.y, 0);
+  assert.ok(Math.abs(planted.x - advanced.x - 3) < 0.0001);
+  assert.ok(calicoStep(6, 1).y < 0);
+  assert.ok(calicoJump(170)[2] > 0.5);
+  assert.ok(calicoJump(368)[0] < -20);
+  assert.ok(calicoJump(552)[2] > 0.5);
+  assert.deepEqual(calicoJump(760), [0, 0, 0]);
 });
 
 test("a pet right-click routes the actor and remains separate from the drag handle", () => {

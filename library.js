@@ -60,6 +60,8 @@ async function importSheet(file, document) {
 if (typeof module === "object" && module.exports) module.exports = { sheetSize };
 
 function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
+  if (pet.id === "archive-cursor") return calicoPlayer(canvas, pet);
+  if (Object.hasOwn(CUTOUT_CREATURES, pet.id)) return creaturePlayer(canvas, pet);
   const document = canvas.ownerDocument;
   const image = fixtureImage ?? new document.defaultView.Image();
   const ctx = canvas.getContext("2d");
@@ -77,6 +79,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
   let rear = 0;
   let lastTime = 0;
   const profile = motionProfile(pet);
+  const physics = MASCOT_PHYSICS[pet.id];
   const act = typeof makeActing === "function" ? makeActing(pet.id, profile) : () => ({ gaze: 0, lift: 0, lean: 0, stretch: 0, drag: 0 });
   const directional = HERO_DIRECTIONS[pet.id];
   const expressions = HERO_ACTING[pet.id];
@@ -142,7 +145,10 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
     const cell = index % frame.count;
     const w = frame.w;
     const height = frame.h;
-    const factor = Math.min(82 / w, 84 / height);
+    // Tall archive cels have little headroom. A brief in-depth retreat at the
+    // apex preserves the full silhouette within the fixed overlay footprint.
+    const headroom = legacy ? 84 : Math.min(84, 85 + Math.min(0, pose.lift) * 1.1);
+    const factor = Math.min(82 / w, headroom / height);
     celContext.setTransform(drawScale, 0, 0, drawScale, 0, 0);
     celContext.clearRect(0, 0, PET_WIDTH, PET_HEIGHT);
     celContext.save();
@@ -204,7 +210,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       ctx.shadowBlur = 5;
     }
     if (pose.recline > 0) {
-      sleepTransform(ctx, pose, heading < 0 ? -1 : 1, form === "crab");
+      sleepTransform(ctx, pose, heading < 0 ? -1 : 1, form === "crab", physics);
       ctx.drawImage(cel, 0, 0, PET_WIDTH, PET_HEIGHT);
     } else {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -241,7 +247,9 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
         target.paw = 0.23;
         target.tail = 0.06 + (still ? 0 : 0.06 * Math.sin(elapsed / 330));
       }
-      if (traveling) {
+      if (physics && !still && (action === "walk" || action === "retreat")) {
+        Object.assign(target, mascotStride(physics, distance ?? elapsed / 20));
+      } else if (traveling) {
         target.lift *= profile.bounce;
         if (profile.foot < 0.2) {
           target.stride = 0;
