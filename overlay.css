@@ -1,0 +1,19 @@
+.smooth-pets-overlay {
+  position: fixed;
+  right: clamp(12px, 4vw, 56px);
+  bottom: 32px;
+  z-index: 19;
+  pointer-events: none;
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+
+.smooth-pets-overlay canvas {
+  display: block;
+  width: 120px;
+  height: 100px;
+}
+
+body:has([role="dialog"][aria-modal="true"], dialog:modal, [role="alertdialog"]) .smooth-pets-overlay {
+  visibility: hidden;
+}
