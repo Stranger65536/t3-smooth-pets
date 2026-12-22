@@ -60,6 +60,8 @@ async function importSheet(file, document) {
 if (typeof module === "object" && module.exports) module.exports = { sheetSize };
 
 function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
+  const illustrated = createIllustratedHero(canvas, pet);
+  if (illustrated) return illustrated;
   const document = canvas.ownerDocument;
   const image = fixtureImage ?? new document.defaultView.Image();
   const ctx = canvas.getContext("2d");
