@@ -10,6 +10,8 @@ The local T3 Smooth Pets 0.5.0 candidate targets T3 Code 0.1.17 with the T3EX wi
 
 Local review output is in `dist/production-review`. It includes the before/after hero poses, four hero videos, three full-catalog contact sheets, and the JSON clip matrix.
 
+The local 0.5.1 art pass adds eight rear and rear-quarter paint-overs across Codex, Clawd, Moffy, and Dafeiyu. Upward travel blends toward these poses using the travel direction. Sideways travel preserves the existing gait. The other 344 hero atlas cels retain their visible pixels. The pose comparison and rendered rear views are in `dist/turnaround-review`. The 0.5.1 ZIP passed activation, lifecycle checks, and three renderer scale checks in disposable Windows T3EX. Native planted-foot measurements and independent state-recognition sign-off remain open.
+
 ## Windows checks
 
 The ZIP installed and upgraded from 0.4.2 in a disposable native profile. The overlay appeared in Settings at renderer scale factors of 1, 1.25, and 1.5. A pointer drag inside Settings saved a new home, and the home stayed in place when the selected provider changed to Claude. Right-click opened the pet menu without a greeting. A confirmation modal hid the overlay. All 47 native library previews painted and animated. All 47 could also be previewed in the active scene through the context picker. Escape restored the original pet.

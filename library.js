@@ -79,6 +79,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
   let visible = POSE;
   let from = POSE;
   let heading = 1;
+  let rear = 0;
   let lastTime = 0;
   const profile = motionProfile(pet);
   const act = typeof makeActing === "function" ? makeActing(pet.id, profile) : () => ({ gaze: 0, lift: 0, lean: 0, stretch: 0, drag: 0 });
@@ -110,6 +111,9 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       const size = { columns: 8, w: image.naturalWidth / 8, h: image.naturalHeight / 11 };
       if (directional && action === "sleep") {
         return { ...size, angles: [directional.rest], index: 0, count: 1 };
+      }
+      if (directional && !still && rear > 0.02 && ["walk", "turn", "arrive", "retreat", "idle"].includes(action)) {
+        return { ...size, angles: [directional.turn.at(-1), ...HERO_REAR_CELS], index: rear * 2, count: 3 };
       }
       if (directional && !still && Math.abs(heading) < 0.96 && ["walk", "idle", "turn", "retreat"].includes(action)) {
         return { ...size, angles: directional.turn, index: Math.abs(heading) * (directional.turn.length - 1),
@@ -200,7 +204,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       action = next;
       started = time;
     },
-    frame(time, still, facing = 1, distance) {
+    frame(time, still, facing = 1, distance, away = 0) {
       if (!image.complete) return;
       if (!image.naturalWidth || (legacy && (image.naturalWidth % 8 || image.naturalHeight % 11))) {
         fallback.frame(time, still);
@@ -211,6 +215,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       const dt = Math.max(0, Math.min(40, time - lastTime));
       lastTime = time;
       heading = still ? facing : heading + (facing - heading) * (1 - Math.exp(-dt / 55));
+      rear = still ? 0 : rear + (away - rear) * (1 - Math.exp(-dt / 86));
       const accent = act(action, time, still);
       const traveling = ["walk", "arrive", "retreat"].includes(action);
       const gait = traveling && Number.isFinite(distance) ? distance * 13 * profile.pace : elapsed;

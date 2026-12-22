@@ -264,13 +264,17 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
           face = preview.face;
         } else actor.previewStart = null;
         const locomoting = pose === "walk" || pose === "arrive" || pose === "retreat";
+        let away = 0;
         if (point && actor.lastPoint && locomoting) {
-          actor.distance += Math.min(8, Math.hypot(point.x - actor.lastPoint.x, point.y - actor.lastPoint.y));
+          const dx = point.x - actor.lastPoint.x;
+          const dy = point.y - actor.lastPoint.y;
+          actor.distance += Math.min(8, Math.hypot(dx, dy));
+          away = awayFromViewer(dx, dy);
         }
         actor.lastPoint = point;
         actor.player.set(pose, time);
         actor.player.frame(time, still || (frozen && !waving && !previewing), face,
-          locomoting && !previewing ? actor.distance / current.scale : undefined);
+          locomoting && !previewing ? actor.distance / current.scale : undefined, away);
         actor.canvas.style.transform = `scale(${(actor.sprite ? 1 : face) * current.scale},${current.scale})`;
         if (actor.node.dataset.petState !== pose) actor.node.dataset.petState = pose;
       }

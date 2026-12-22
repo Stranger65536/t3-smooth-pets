@@ -9,8 +9,9 @@ const FORM_MOTION = Object.freeze({
   animal: { pace: 1.02, depth: 1.08, drag: 0.88, body: 0.4, foot: 0.46, bounce: 1, bank: 0.2, settle: 185 },
   emblem: { pace: 0.86, depth: 0.64, drag: 0.75, body: 0.2, foot: 0.15, bounce: 1.3, bank: 0.12, settle: 205 },
 });
-// Artwork keeps its original pixels. Only these four atlases provide the
-// directional replacement cels used in the hero turn.
+// Eight and nine supply rest and turn cels. The two spare cells on row
+// eight hold the new back views, in rear-quarter then rear order here.
+const HERO_REAR_CELS = [[8, 7], [8, 6]];
 const HERO_DIRECTIONS = Object.freeze({
   "desk-codex": { turn: [[0, 0], [9, 5], [9, 3], [1, 2]], rest: [8, 4], bias: 0.25 },
   "desk-clawd": { turn: [[0, 0], [9, 0], [9, 3], [1, 2]], rest: [8, 1], bias: 0.35 },
@@ -38,6 +39,11 @@ function motionProfile(pet) {
     settle: profile.settle + ((seed >>> 4) & 15) - 8,
     drag: profile.drag * (0.9 + ((seed >>> 8) & 15) / 75),
   };
+}
+
+function awayFromViewer(dx, dy) {
+  const length = Math.hypot(dx, dy);
+  return length > 0.05 ? Math.max(0, -dy / length) : 0;
 }
 
 function actingSeed(id) {
@@ -104,4 +110,4 @@ function makeActing(id, profile) {
   };
 }
 
-if (typeof module === "object" && module.exports) module.exports = { motionProfile, makeActing, feetAt, HERO_DIRECTIONS, HERO_ACTING };
+if (typeof module === "object" && module.exports) module.exports = { motionProfile, makeActing, feetAt, awayFromViewer, HERO_DIRECTIONS, HERO_REAR_CELS, HERO_ACTING };

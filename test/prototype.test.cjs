@@ -8,7 +8,7 @@ const { connectPetClock, frameIndex, frameTransition, rigPose } = require("../mo
 const { homePoint, normalizedHome, safePoint } = require("../placement.js");
 const { sheetSize } = require("../library.js");
 const { reconcileCast, visibleCast, observeRun, parentCue } = require("../choreography.js");
-const { feetAt, makeActing, motionProfile } = require("../acting.js");
+const { feetAt, makeActing, motionProfile, awayFromViewer } = require("../acting.js");
 
 test("production lifecycle holds terminal actors, deduplicates events, and never assumes success", () => {
   let state = reconcileCast(null, [], "env:thread", 0);
@@ -123,6 +123,14 @@ test("modeled foot contacts compensate root movement during the planted portion 
       assert.ok(swing.lift > 0);
     }
   }
+});
+
+test("rear poses follow the upward component of travel", () => {
+  assert.equal(awayFromViewer(0, -2), 1);
+  assert.equal(awayFromViewer(3, -4), 0.8);
+  assert.equal(awayFromViewer(2, 0), 0);
+  assert.equal(awayFromViewer(0, 2), 0);
+  assert.equal(awayFromViewer(0, -0.01), 0);
 });
 
 test("a mascot switch keeps the legacy location and migrates it to a shared home", () => {

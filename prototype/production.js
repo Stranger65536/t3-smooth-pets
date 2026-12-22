@@ -5,7 +5,7 @@ const sequence = [
   [0, "idle"], [950, "walk"], [1750, "turn"], [2050, "walk"],
   [2950, "work"], [3410, "wait"], [4600, "sleep"], [6100, "present"],
   [6850, "arrive"], [7450, "work"], [8230, "celebrate"], [9250, "recover"],
-  [10500, "retreat"], [11400, "bow"], [12250, "hop"], [13050, "idle"],
+  [10500, "retreat"], [11400, "bow"], [12250, "hop"], [13050, "turn"], [13850, "idle"],
 ];
 const interruption = [[0, "walk"], [370, "turn"], [500, "work"],
   [605, "wait"], [780, "walk"], [1200, "arrive"], [1440, "recover"], [1990, "idle"]];
@@ -71,10 +71,11 @@ function draw(now, still) {
   const travel = cues === sustained ? 0 : outward - inward;
   if (output.value !== action) output.value = action;
   for (const lane of lanes) {
-    lane.canvas.style.transform = `translateX(${still ? 0 : travel}px)`;
+    const rear = cues === sequence && start === 13050 ? Math.min(1, (time - start) / 510) : 0;
+    lane.canvas.style.transform = `translate(${still ? 0 : travel}px, ${still ? 0 : -16 * rear}px)`;
     const loopOffset = now - time;
     lane.player?.set(action, loopOffset + start);
-    lane.player?.frame(now, still, face, outward + inward);
+    lane.player?.frame(now, still, face, outward + inward, rear);
   }
 }
 clock = connectPetClock(document, draw);
