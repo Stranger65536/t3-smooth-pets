@@ -3,6 +3,7 @@
 const DEFAULT_HOME = Object.freeze({ x: 0.87, y: 0.94 });
 const clampHome = (value) => Math.min(1, Math.max(0, value));
 const BODY = { left: 24, top: 12, right: 99, bottom: 88 };
+const DRAG_THRESHOLD = 5;
 const MODALS = '[role="dialog"][aria-modal="true"], [role="alertdialog"], dialog:modal';
 const SETTINGS_SURFACE = '[role="dialog"][data-app-modal]:has([data-settings-page-scroll])';
 const CONTROLS = [
@@ -85,12 +86,13 @@ function clearSegment(from, to, layout) {
   });
 }
 
-function bindPlacement(element, readHome, saveHome, onLayout) {
+function bindPlacement(element, readHome, saveHome, onLayout, menuOpen) {
   const document = element.ownerDocument;
   const view = document.defaultView;
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
   let drag = null;
+  let suppressClick = false;
   let position = null;
   let scheduled = 0;
   let generation = 0;
@@ -111,7 +113,7 @@ function bindPlacement(element, readHome, saveHome, onLayout) {
     const visibleControls = new Set();
     let modal = false;
     for (const node of document.querySelectorAll(CONTROLS)) {
-      if (element.contains(node) || node.closest(".smooth-pets-picker") || node.matches(SETTINGS_SURFACE)) continue;
+      if (element.contains(node) || (menuOpen?.() && node.closest('[role="menu"]')) || node.matches(SETTINGS_SURFACE)) continue;
       const rect = node.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0 || rect.right < left || rect.left > right || rect.bottom < top || rect.top > bottom) continue;
       const style = view.getComputedStyle(node);
@@ -135,8 +137,9 @@ function bindPlacement(element, readHome, saveHome, onLayout) {
   function refresh(keepPosition = false) {
     layout = measure();
     generation++;
-    if (drag) finish(false, layout);
+    if (drag?.active) finish(false, layout);
     else {
+      drag = null;
       const target = keepPosition === true && position ? position : homePoint(readHome(), layout.bounds);
       paint(layout.unavailable ? null : safePoint(target, layout.bounds, layout.obstacles));
     }
@@ -153,10 +156,11 @@ function bindPlacement(element, readHome, saveHome, onLayout) {
 
   function finish(commit, nextLayout = measure()) {
     if (!drag) return;
-    layout = nextLayout;
-    generation++;
     const previous = drag;
     drag = null;
+    if (!previous.active) return;
+    layout = nextLayout;
+    generation++;
     delete element.dataset.dragging;
     if (element.hasPointerCapture(previous.id)) element.releasePointerCapture(previous.id);
     const point = commit && !layout.unavailable && safePoint(previous.desired, layout.bounds, layout.obstacles);
@@ -164,39 +168,50 @@ function bindPlacement(element, readHome, saveHome, onLayout) {
       paint(point);
       saveHome(normalizedHome(point, layout.bounds, readHome()));
     } else {
-      paint(layout.unavailable ? null : safePoint(homePoint(readHome(), layout.bounds), layout.bounds, layout.obstacles));
+      paint(layout.unavailable ? null : safePoint(previous.origin, layout.bounds, layout.obstacles));
     }
   }
 
   document.addEventListener("pointerdown", (event) => {
+    if (event.button === 0) suppressClick = false;
     if (drag || !position || event.defaultPrevented || !event.isPrimary || event.button !== 0 ||
         event.target.closest?.(CONTROLS) || view.getComputedStyle(element).visibility !== "visible") return;
     const hit = event.target.closest?.("[data-pet-hit]");
-    if (hit && !element.contains(hit)) return;
+    if (!hit || !element.contains(hit)) return;
     const x = event.clientX - position.x;
     const y = event.clientY - position.y;
     if (x < BODY.left || x > BODY.right || y < BODY.top || y > BODY.bottom) return;
     const layout = measure();
     if (layout.unavailable) return;
-    drag = { id: event.pointerId, x, y, layout, desired: position, moved: false };
-    try {
-      element.setPointerCapture(event.pointerId);
-    } catch {
-      drag = null;
-      return;
-    }
-    element.dataset.dragging = "true";
-    generation++;
-    event.preventDefault();
-    event.stopPropagation();
+    drag = { id: event.pointerId, x, y, layout, origin: position, desired: position, active: false };
   }, { ...options, capture: true });
 
   function track(event) {
     const desired = { x: event.clientX - drag.x, y: event.clientY - drag.y };
-    drag.moved ||= Math.hypot(desired.x - drag.desired.x, desired.y - drag.desired.y) > 0;
+    if (!drag.active) {
+      if (Math.hypot(desired.x - drag.origin.x, desired.y - drag.origin.y) < DRAG_THRESHOLD) return;
+      try {
+        element.setPointerCapture(event.pointerId);
+      } catch {
+        drag = null;
+        return;
+      }
+      drag.active = true;
+      suppressClick = true;
+      element.dataset.dragging = "true";
+      generation++;
+    }
     drag.desired = desired;
     paint(safePoint(desired, drag.layout.bounds, drag.layout.obstacles));
+    event.preventDefault();
   }
+
+  element.addEventListener("click", (event) => {
+    if (!suppressClick || event.detail === 0) return;
+    suppressClick = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, { ...options, capture: true });
 
   document.addEventListener("pointermove", (event) => {
     if (drag?.id !== event.pointerId) return;
@@ -205,8 +220,10 @@ function bindPlacement(element, readHome, saveHome, onLayout) {
   }, { ...options, capture: true });
   document.addEventListener("pointerup", (event) => {
     if (drag?.id !== event.pointerId) return;
-    track(event);
-    finish(drag.moved);
+    const moved = drag.active;
+    if (moved) track(event);
+    finish(moved);
+    if (!moved) return;
     event.preventDefault();
     event.stopPropagation();
   }, { ...options, capture: true });
@@ -243,11 +260,11 @@ function bindPlacement(element, readHome, saveHome, onLayout) {
   view.visualViewport?.addEventListener("resize", refresh, options);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) finish(false);
-    else refresh();
+    else refresh(true);
   }, options);
   document.addEventListener("scroll", schedule, { ...options, capture: true });
   const observer = new MutationObserver((changes) => {
-    const hasControl = (node) => node.nodeType === 1 && !node.closest(".smooth-pets-picker") &&
+    const hasControl = (node) => node.nodeType === 1 && !(menuOpen?.() && node.closest('[role="menu"]')) &&
       (node.matches(CONTROLS) || node.querySelector(CONTROLS));
     const affectsControls = changes.some(({ target, addedNodes, removedNodes, type }) =>
       !element.contains(target) && (type === "attributes" ? hasControl(target) :

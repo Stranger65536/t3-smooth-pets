@@ -96,7 +96,9 @@ function seatsNear(home, layout, count, radius) {
 
 function petMenu(pets, current, quiet) {
   return [
-    { id: "switch", label: "Switch pet", icon: "refresh-cw", detail: pets.find((pet) => pet.id === current)?.name },
+    { id: "switch", label: "Switch pet", icon: "refresh-cw", children: pets.map((pet) => ({
+      id: `pet:${pet.id}`, label: pet.name, checked: pet.id === current,
+    })) },
     { id: "greet", label: "Say hi", icon: "message-square" },
     { id: "quiet", label: "Quiet mode", checked: quiet },
     { id: "settings", label: "Desk pet settings…", icon: "settings", separatorBefore: true },
@@ -112,67 +114,86 @@ function previewPose(time) {
   return { action, face };
 }
 
-function MascotPicker({ picker, pets, preview, choose, cancel }) {
-  const list = useRef(null);
-  const pointer = useRef(null);
-  useLayoutEffect(() => {
-    const node = list.current;
-    const document = node.ownerDocument;
-    const view = document.defaultView;
-    const bounds = node.getBoundingClientRect();
-    node.style.left = `${Math.max(4, Math.min(picker.x, view.innerWidth - bounds.width - 4))}px`;
-    node.style.top = `${Math.max(4, Math.min(picker.y, view.innerHeight - bounds.height - 4))}px`;
-    const trigger = document.activeElement;
-    const current = [...node.querySelectorAll("[data-preview-id]")].find((item) => item.dataset.previewId === picker.current);
-    (current ?? node.firstElementChild)?.focus({ preventScroll: true });
-    current?.scrollIntoView({ block: "nearest" });
-    const outside = (event) => { if (!node.contains(event.target)) cancel(); };
-    document.addEventListener("pointerdown", outside, true);
-    return () => {
-      document.removeEventListener("pointerdown", outside, true);
-      if (node.contains(document.activeElement)) trigger?.focus({ preventScroll: true });
+function menuPoint(rect, view, width = 192, height = 0) {
+  const gap = 8;
+  const right = view.innerWidth - rect.right;
+  const left = rect.left;
+  if (height && Math.max(right, left) < width + gap) {
+    const below = view.innerHeight - rect.bottom;
+    const y = below >= height + gap || below >= rect.top ? rect.bottom + gap : rect.top - height - gap;
+    return {
+      x: Math.max(4, Math.min(rect.left, view.innerWidth - width - 4)),
+      y: Math.max(4, Math.min(y, view.innerHeight - height - 4)),
     };
-  }, [picker]);
-  function keyDown(event) {
-    if (event.key === "Escape" || event.key === "Tab") {
-      if (event.key === "Escape") event.preventDefault();
-      cancel();
-      return;
-    }
-    const buttons = [...list.current.querySelectorAll("[data-preview-id]")];
-    const index = buttons.indexOf(event.target);
-    const page = Math.max(1, Math.floor(list.current.clientHeight / (buttons[0]?.offsetHeight || 30)) - 1);
-    const at = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 :
-      event.key === "ArrowUp" ? Math.max(0, index - 1) : event.key === "ArrowDown" ? Math.min(buttons.length - 1, index + 1) :
-      event.key === "PageUp" ? Math.max(0, index - page) : event.key === "PageDown" ? Math.min(buttons.length - 1, index + page) : null;
-    if (at === null) return;
-    event.preventDefault();
-    buttons[at]?.focus();
   }
-  function scrollPreview() {
-    if (!pointer.current) return;
-    const node = list.current.ownerDocument.elementFromPoint(...pointer.current)?.closest("[data-preview-id]");
-    if (node && list.current.contains(node)) preview(node.dataset.previewId);
-  }
-  return h("div", { ref: list, className: "smooth-pets-picker", role: "menu", "aria-label": "Preview and switch pet",
-    onKeyDown: keyDown, onPointerMove: (event) => { pointer.current = [event.clientX, event.clientY]; },
-    onWheel: (event) => { pointer.current = [event.clientX, event.clientY]; },
-    onPointerLeave: () => { pointer.current = null; }, onScroll: scrollPreview },
-    pets.map((pet) => h("button", { type: "button", key: pet.id, role: "menuitemradio",
-      "aria-checked": pet.id === picker.current, "data-preview-id": pet.id,
-      onPointerEnter: () => preview(pet.id), onFocus: () => preview(pet.id), onClick: () => choose(pet.id),
-    }, pet.name)),
-  );
+  const x = right >= width + gap || right >= left ? rect.right + gap : rect.left - width - gap;
+  return {
+    x: Math.max(4, Math.min(x, view.innerWidth - width - 4)),
+    y: Math.max(4, Math.min(rect.top, view.innerHeight - height - 4)),
+  };
 }
 
-function Actor({ id, extra, label, openMenu }) {
+function observePetMenu(document, rect, pets, preview) {
+  const view = document.defaultView;
+  const selector = ".dropdown-glass[role=menu]";
+  const itemSelector = '[role="menuitemradio"],[role="menuitemcheckbox"],[role="menuitem"]';
+  const existing = new Set(document.querySelectorAll(selector));
+  const events = new AbortController();
+  let root;
+  let pointer;
+  function inspect() {
+    if (root?.isConnected) return;
+    root = [...document.querySelectorAll(selector)].find((menu) =>
+      !existing.has(menu) && menu.querySelector('[role="menuitem"][aria-haspopup]')?.textContent.trim() === "Switch pet");
+    // Older hosts do not expose aria-haspopup on their submenu trigger.
+    root ??= [...document.querySelectorAll(selector)].find((menu) =>
+      !existing.has(menu) && menu.firstElementChild?.textContent.trim().startsWith("Switch pet"));
+    if (!root) return;
+    const bounds = root.getBoundingClientRect();
+    const point = menuPoint(rect, view, bounds.width, bounds.height);
+    root.style.left = `${point.x}px`;
+    root.style.top = `${point.y}px`;
+  }
+
+  function reveal(node) {
+    const item = node?.closest?.(itemSelector);
+    const panel = item?.closest(selector);
+    const index = root && panel && panel !== root && !existing.has(panel)
+      ? [...panel.querySelectorAll(itemSelector)].indexOf(item) : -1;
+    const pet = pets[index];
+    preview(pet && item.textContent.trim() === pet.name ? pet.id : null);
+  }
+
+  const listener = { capture: true, signal: events.signal };
+  document.addEventListener("pointermove", (event) => {
+    pointer = [event.clientX, event.clientY];
+    reveal(event.target);
+  }, listener);
+  document.addEventListener("scroll", () => {
+    if (pointer) reveal(document.elementFromPoint(...pointer));
+  }, listener);
+  document.addEventListener("focusin", (event) => reveal(event.target), listener);
+  const observer = new MutationObserver(inspect);
+  observer.observe(document.body, { childList: true, subtree: true });
+  return () => {
+    events.abort();
+    observer.disconnect();
+  };
+}
+
+function Actor({ id, extra, label, openMenu, greet }) {
   return h("div", { "data-pet-actor": id, className: extra ? "smooth-pets-actor" : undefined },
     h("canvas", { width: PET_WIDTH, height: PET_HEIGHT, "aria-hidden": true }),
     h("span", { className: "smooth-pets-hit", "data-pet-hit": id, tabIndex: extra ? 0 : undefined,
       "aria-label": extra ? `${label ?? "Companion"} pet menu` : undefined,
       onContextMenu: (event) => openMenu(event, id),
+      onClick: (event) => { if (event.button === 0) greet(id); },
       onKeyDown: (event) => {
         if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) openMenu(event, id);
+        else if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          greet(id);
+        }
       } }),
     extra && h("span", { className: "smooth-pets-tag" }, label),
   );
@@ -186,7 +207,6 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
   const input = useRef(null);
   const greeting = useRef(null);
   const menu = useRef(null);
-  const [picker, setPicker] = useState(null);
   const [temporary, setTemporary] = useState(null);
   const [saveError, setSaveError] = useState(false);
   const action = actionForChat(chat);
@@ -202,12 +222,13 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       saved.current = point;
       setSaveError(false);
       host.storage.set(MAIN_HOME_KEY, point).catch(() => { if (active && saved.current === point) setSaveError(true); });
-    }, () => scene.current?.clock.redraw());
+    }, () => scene.current?.clock.redraw(), () => Boolean(menu.current));
     const behave = createBehavior(placement);
     let activeInput;
     let actorsById = new Map();
     let cachedGeneration;
     let seats = [];
+    let buddyAnchor;
     let suppressThrough = -1;
     const document = root.ownerDocument;
     const suppress = () => { suppressThrough = document.defaultView.performance.now(); };
@@ -244,14 +265,19 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         const anchor = layout && safePoint(homePoint(current.home, layout.bounds), layout.bounds, layout.obstacles);
         seats = current.actors.length ? seatsNear(anchor, layout, current.actors.length, current.options.radius) : [];
       }
-      const buddy = current.actors[0]?.id === "companion" ? seats[0] : null;
+      const buddySeat = current.actors[0]?.id === "companion" ? seats[0] : null;
+      if ((menu.current || greeting.current) && buddySeat && !buddyAnchor) {
+        buddyAnchor = actorsById.get("companion")?.lastPoint;
+      }
+      if (!buddySeat || (buddyAnchor && !clearSegment(buddySeat, buddyAnchor, layout))) buddyAnchor = null;
+      const buddy = buddyAnchor ?? buddySeat;
       const frozen = still || current.options.quiet;
       const now = root.ownerDocument.defaultView.performance.now();
       const blocked = current.options.quiet || menu.current || placement.held;
       if (blocked) suppressThrough = now;
       const cue = blocked ? null : parentCue(current.cues, now, suppressThrough);
       const forms = [current.pet.form, current.actors[0]?.pet.form];
-      const result = behave(time, frozen, { status: current.action, identity: current.identity, options: { ...current.options, home: current.home, scale: current.scale }, partner: buddy, forms, seats, menuOpen: Boolean(menu.current || cue) });
+      const result = behave(time, frozen, { status: current.action, identity: current.identity, options: { ...current.options, home: current.home, scale: current.scale }, partner: buddy, forms, seats, menuOpen: Boolean(menu.current || greeting.current || cue) });
       function render(actor, pose, face, point) {
         if (!actor) return;
         const waving = !menu.current && greeting.current?.id === actor.node.dataset.petActor;
@@ -344,6 +370,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       active = false;
       if (greeting.current) clearTimeout(greeting.current.timer);
       greeting.current = null;
+      menu.current?.dispose();
       menu.current = null;
       document.removeEventListener("visibilitychange", suppress);
       clock.dispose();
@@ -353,18 +380,19 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
   }, []);
 
   useLayoutEffect(() => {
-    const preview = temporary && pets.find((item) => item.id === temporary);
-    const previewActor = preview ? picker?.id : null;
+    const preview = temporary && pets.find((item) => item.id === temporary.petId);
+    const previewActor = preview ? temporary.actorId : null;
     input.current = {
       pet: previewActor === "main" ? preview : pet,
       actors: previewActor && previewActor !== "main" ? actors.map((actor) => actor.id === previewActor ? { ...actor, pet: preview } : actor) : actors,
       home, options, action, scale, overflow, previewActor, cues,
       identity: `${chat?.environmentId ?? ""}:${chat?.threadKey?.threadId ?? chat?.threadKey ?? ""}` };
-    scene.current.clock.setStill(options.quiet && !greeting.current && !picker);
+    scene.current.clock.setStill(options.quiet && !greeting.current && !temporary);
     scene.current.clock.redraw();
   });
 
   function greet(id) {
+    if (!scene.current || menu.current) return;
     if (greeting.current) clearTimeout(greeting.current.timer);
     const runtime = scene.current;
     greeting.current = { id, timer: setTimeout(() => {
@@ -383,20 +411,20 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
     if (!targetPet || menu.current) return;
     const runtime = scene.current;
     if (!runtime) return;
-    menu.current = runtime;
-    runtime.clock.redraw();
+    const document = event.currentTarget.ownerDocument;
     const rect = event.currentTarget.getBoundingClientRect();
-    const point = {
-      x: event.clientX || rect.left + rect.width / 2,
-      y: event.clientY || rect.top + rect.height / 2,
-    };
-    const choice = await host.contextMenu(petMenu(pets, targetPet.id, options.quiet), point).catch(() => null);
+    const dispose = observePetMenu(document, rect, pets, (petId) => {
+      setTemporary((previous) => previous?.petId === petId || (!previous && !petId) ? previous :
+        petId ? { actorId: id, petId } : null);
+    });
+    menu.current = { dispose };
+    runtime.clock.redraw();
+    const choice = await host.contextMenu(petMenu(pets, targetPet.id, options.quiet),
+      menuPoint(rect, document.defaultView)).catch(() => null);
+    dispose();
     if (scene.current !== runtime) return;
-    if (choice === "switch") {
-      setPicker({ ...point, id, current: targetPet.id });
-      return;
-    }
     menu.current = null;
+    setTemporary(null);
     runtime.clock.redraw();
     if (choice === "settings") host.openSettings();
     else if (choice === "greet") greet(id);
@@ -407,33 +435,28 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       changePet(id, choice === "hide" ? "none" : choice.slice(4));
     }
   }
-  function dismissPicker() {
-    menu.current = null;
-    setTemporary(null);
-    setPicker(null);
-  }
   return h(host.React.Fragment, null,
     h("div", { ref: element, className: "smooth-pets-overlay", tabIndex: 0,
       "aria-label": `${pet.name}. Use the arrow keys to move and save its home.`, "data-pet-action": action,
       onKeyDown(event) {
         if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
           openMenu(event, "main");
+        } else if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          greet("main");
         }
       } },
-      h(Actor, { id: "main", openMenu }),
+      h(Actor, { id: "main", openMenu, greet }),
       h("span", { "data-pet-ceremony": "", className: "smooth-pets-ceremony", hidden: true }),
       action !== "idle" && h("span", { className: "smooth-pets-tag" }, { work: "Working", wait: "Waiting", error: "Error", present: "Starting" }[action]),
       saveError && h("span", { role: "status", className: "smooth-pets-save-error" }, "Pet home couldn’t be saved."),
     ),
     h("div", { ref: layers, className: "smooth-pets-layer" },
-      ...actors.map((actor) => h(Actor, { key: actor.id, id: actor.id, extra: true, label: actor.label, openMenu })),
+      ...actors.map((actor) => h(Actor, { key: actor.id, id: actor.id, extra: true, label: actor.label, openMenu, greet })),
       h("span", { "data-pet-result": "", className: "smooth-pets-result", hidden: true, "aria-hidden": true }),
       h("span", { className: "smooth-pets-overflow", "data-pet-overflow": "", title: overflowWaiting ? "A subagent needs attention" : "More subagents", "data-waiting": overflowWaiting }),
     ),
-    picker && h(MascotPicker, { picker, pets, preview: setTemporary, cancel: dismissPicker, choose: (id) => {
-      changePet(picker.id, id);
-      dismissPicker();
-    } }),
+
   );
 }
 

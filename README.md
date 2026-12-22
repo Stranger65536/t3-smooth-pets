@@ -10,7 +10,7 @@ Load this project as a local extension in **Settings → Extensions**. Stock T3E
 
 Drag the main pet by its body to set its home. Protected controls retain their pointer input. Press Escape to cancel the drag, or focus the pet with Tab and move it with the arrow keys. Shift increases the step size. The main pet keeps the same home across mascot changes and reloads, and remaps it when the window changes size.
 
-Hover over a pet for the grab cursor. Right-click it, or focus it and press Shift+F10, to switch mascots, say hi, toggle quiet mode, open Settings, or hide the pet. The main pet is the default; playmates and subagent pets are opt-in. Smooth Pets suppresses the original Desk Pets overlay while it owns this window.
+Hover over a pet for the grab cursor. Left-click to say hi, or drag to move the main pet. Right-click opens the native Desk Pets-style menu beside the pet. Its Switch pet submenu previews mascots on hover or focus and applies the selection on click. Shift+F10 opens the menu from the keyboard. The main pet is the default; playmates and subagent pets are opt-in. Smooth Pets suppresses the original Desk Pets overlay while it owns this window.
 
 Extension Settings includes per-agent selection, reset, hide, pin, quiet mode, and controls for size, roaming radius, and sleep delay. It also accepts up to four legacy 1536 × 2288 PNG/WebP sheets under 2 MiB each. Visible library cards cycle through animation previews. Set the buddy mascot separately from the main pet. The pair alternates synchronized high-fives, bows, and hops.
 

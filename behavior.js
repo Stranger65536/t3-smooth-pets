@@ -109,8 +109,6 @@ function createBehavior(placement) {
     }
     const pose = (main, buddy = "idle", point = partner, buddyFace = -1) => ({ main, buddy, point, face, buddyFace });
     if (suspended || status !== "idle") {
-      if (home && position && !held && !menuOpen && (still || options.quiet) &&
-          (home.x !== position.x || home.y !== position.y)) placement.move(home);
       return pose(status);
     }
 

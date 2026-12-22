@@ -184,7 +184,7 @@ test("the shipped catalog declares all 45 assets and chooses one pet by default"
   assert.equal(resolve(catalog, { codex: "none" }, "codex"), null);
   const items = menu(catalog, "desk-clawd", true);
   assert.deepEqual(items.map((item) => item.id), ["switch", "greet", "quiet", "settings", "hide"]);
-  assert.equal(items[0].detail, "Clawd");
+  assert.deepEqual(items[0].children.find((item) => item.checked), { id: "pet:desk-clawd", label: "Clawd", checked: true });
   assert.equal(items[2].checked, true);
 });
 
@@ -207,7 +207,7 @@ test("a pet right-click routes the actor and remains separate from the drag hand
   const event = { clientX: 14, clientY: 15 };
   for (const id of ["main", "child:codex"]) {
     const observed = [];
-    const actor = Actor({ id, extra: id !== "main", openMenu: (...args) => observed.push(args) });
+    const actor = Actor({ id, extra: id !== "main", openMenu: (...args) => observed.push(args), greet: (id) => observed.push(["greet", id]) });
     const hit = actor.children.find((node) => node?.props?.["data-pet-hit"] === id);
     assert.ok(hit);
     hit.props.onContextMenu(event);
@@ -215,32 +215,21 @@ test("a pet right-click routes the actor and remains separate from the drag hand
     assert.equal(observed.length, 2);
     assert.deepEqual(observed[0], [event, id]);
     assert.equal(observed[1][1], id);
+    hit.props.onClick({ button: 2 });
+    hit.props.onClick({ button: 0 });
+    assert.deepEqual(observed.slice(2), [["greet", id]]);
   }
 });
 
-test("the context picker previews on hover and focus, and only commits a click", () => {
+test("the native pet menu anchors beside the pet on either side of the window", () => {
   const manifest = require("../plugin.json");
   const source = manifest.entries.web.map((entry) => fs.readFileSync(path.join(__dirname, "..", entry), "utf8")).join("\n");
-  const host = {
-    React: { useRef: () => ({ current: null }), useLayoutEffect: () => {} },
-    h: (tag, props, ...children) => ({ tag, props, children }), register() {}, settings() {},
-  };
-  const MascotPicker = new Function("host", source + "\nreturn MascotPicker;")(host);
-  const events = [];
-  const result = MascotPicker({
-    picker: { current: "desk-codex" },
-    pets: [{ id: "desk-codex", name: "Codex" }, { id: "desk-moffy", name: "Moffy" }],
-    preview: (id) => events.push(["preview", id]),
-    choose: (id) => events.push(["choose", id]),
-    cancel: () => events.push(["cancel"]),
-  });
-  const [first, second] = result.children[0];
-  second.props.onPointerEnter();
-  first.props.onFocus();
-  result.props.onKeyDown({ key: "Escape", preventDefault() {} });
-  assert.deepEqual(events, [["preview", "desk-moffy"], ["preview", "desk-codex"], ["cancel"]]);
-  second.props.onClick();
-  assert.deepEqual(events.at(-1), ["choose", "desk-moffy"]);
+  const host = { React: {}, register() {}, settings() {} };
+  const menuPoint = new Function("host", source + "\nreturn menuPoint;")(host);
+  const view = { innerWidth: 1000, innerHeight: 600 };
+  assert.deepEqual(menuPoint({ left: 300, right: 375, top: 200 }, view), { x: 383, y: 200 });
+  assert.deepEqual(menuPoint({ left: 880, right: 955, top: 550 }, view, 180, 150), { x: 692, y: 446 });
+  assert.deepEqual(menuPoint({ left: 140, right: 215, top: 120, bottom: 196 }, { ...view, innerWidth: 340 }, 180, 150), { x: 140, y: 204 });
 });
 const playback = new Function(
   ["motion.js", "placement.js", "behavior.js"].map((file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8")).join("\n") +
@@ -330,6 +319,9 @@ test("opening or dismissing a menu never starts an ambient greeting or moves the
   input.menuOpen = false;
   placement.generation++;
   assert.equal(tick(5100).main, "idle");
+  input.options.quiet = true;
+  assert.equal(tick(5200, true).main, "idle");
+  assert.deepEqual(placement.position, { x: 265, y: 200 });
 });
 
 test("successive encounters cycle through three synchronized routines", () => {
