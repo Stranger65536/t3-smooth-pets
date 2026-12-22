@@ -10,7 +10,7 @@ const MODALS = '[role="dialog"][aria-modal="true"], [role="alertdialog"], dialog
 const SETTINGS_SURFACE = '[role="dialog"][data-app-modal]:has([data-settings-page-scroll])';
 const CONTROLS = [
   "button", 'a[href]', "input", "select", "textarea", "summary", "[contenteditable]:not([contenteditable=false])",
-  '[role="button"]', '[role="menu"]', '[role="listbox"]', '[role="combobox"]', '[role="tab"]',
+  '[role="button"]:not([data-pet-hit])', '[role="menu"]', '[role="listbox"]', '[role="combobox"]', '[role="tab"]',
   '[data-slot="sidebar-trigger"]', COMPOSER, MODALS,
 ].join(",");
 

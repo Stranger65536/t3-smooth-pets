@@ -278,9 +278,16 @@ test("a pet right-click routes the actor and remains separate from the drag hand
   const event = { clientX: 14, clientY: 15 };
   for (const id of ["main", "child:codex"]) {
     const observed = [];
-    const actor = Actor({ id, extra: id !== "main", openMenu: (...args) => observed.push(args), greet: (id) => observed.push(["greet", id]) });
+    const actor = Actor({ id, extra: id !== "main", name: "Codey", label: "Working",
+      openMenu: (...args) => observed.push(args), greet: (id) => observed.push(["greet", id]) });
     const hit = actor.children.find((node) => node?.props?.["data-pet-hit"] === id);
     assert.ok(hit);
+    if (id !== "main") {
+      assert.equal(hit.props.role, "button");
+      assert.equal(hit.props["aria-label"], "Greet Codey");
+      assert.equal(hit.props["aria-keyshortcuts"], "Shift+F10");
+      assert.match(hit.props["aria-description"], /pet menu/);
+    }
     hit.props.onContextMenu(event);
     hit.props.onKeyDown({ ...event, key: "F10", shiftKey: true });
     assert.equal(observed.length, 2);
@@ -288,7 +295,9 @@ test("a pet right-click routes the actor and remains separate from the drag hand
     assert.equal(observed[1][1], id);
     hit.props.onClick({ button: 2 });
     hit.props.onClick({ button: 0 });
-    assert.deepEqual(observed.slice(2), [["greet", id]]);
+    hit.props.onKeyDown({ key: "Enter", preventDefault() {} });
+    hit.props.onKeyDown({ key: " ", preventDefault() {} });
+    assert.deepEqual(observed.slice(2), [["greet", id], ["greet", id], ["greet", id]]);
   }
 });
 

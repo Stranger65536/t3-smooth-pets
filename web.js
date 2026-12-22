@@ -225,12 +225,15 @@ function observePetMenu(document, rect, choices, preview) {
   };
 }
 
-function Actor({ id, extra, label, openMenu, greet, scale = 1 }) {
+function Actor({ id, extra, label, name, openMenu, greet, scale = 1 }) {
   return h("div", { "data-pet-actor": id, className: extra ? "smooth-pets-actor" : undefined,
     style: { width: PET_WIDTH * scale, height: PET_HEIGHT * scale } },
     h("canvas", { width: PET_WIDTH, height: PET_HEIGHT, "aria-hidden": true }),
     h("span", { className: "smooth-pets-hit", "data-pet-hit": id, tabIndex: extra ? 0 : undefined,
-      "aria-label": extra ? `${label ?? "Companion"} pet menu` : undefined,
+      role: extra ? "button" : undefined,
+      "aria-label": extra ? `Greet ${name ?? "companion pet"}` : undefined,
+      "aria-description": extra ? "Press Shift+F10 for the pet menu." : undefined,
+      "aria-keyshortcuts": extra ? "Shift+F10" : undefined,
       onContextMenu: (event) => openMenu(event, id),
       onClick: (event) => { if (event.button === 0) greet(id); },
       onKeyDown: (event) => {
@@ -556,7 +559,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       saveError && h("span", { role: "status", className: "smooth-pets-save-error" }, "Pet home couldn’t be saved."),
     ),
     h("div", { ref: layers, className: "smooth-pets-layer" },
-      ...actors.map((actor) => h(Actor, { key: actor.id, id: actor.id, extra: true, label: actor.label, openMenu, greet,
+      ...actors.map((actor) => h(Actor, { key: actor.id, id: actor.id, extra: true, label: actor.label, name: actor.pet.name, openMenu, greet,
         scale: actorScale(actor.id, options) })),
       h("span", { "data-pet-result": "", className: "smooth-pets-result", hidden: true, "aria-hidden": true }),
       h("span", { className: "smooth-pets-overflow", "data-pet-overflow": "", title: overflowWaiting ? "A subagent needs attention" : "More subagents", "data-waiting": overflowWaiting }),

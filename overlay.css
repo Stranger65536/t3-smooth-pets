@@ -30,6 +30,12 @@
   cursor: grab;
 }
 
+.smooth-pets-hit:focus-visible {
+  outline: 2px solid var(--foreground, #a6d5ed);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
 .smooth-pets-overlay[data-dragging="true"] .smooth-pets-hit {
   cursor: grabbing;
 }
