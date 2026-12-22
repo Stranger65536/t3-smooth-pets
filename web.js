@@ -135,11 +135,14 @@ function seatsNear(home, layout, actors, options) {
   return seats;
 }
 
-function petMenu(pets, current, quiet) {
+function sortedPets(pets) {
   const names = new Intl.Collator(undefined, { sensitivity: "base" });
-  const sorted = [...pets].sort((left, right) => names.compare(left.name, right.name));
+  return [...pets].sort((left, right) => names.compare(left.name, right.name));
+}
+
+function petMenu(pets, current, quiet) {
   return [
-    { id: "switch", label: "Switch pet", icon: "refresh-cw", children: sorted.map((pet) => ({
+    { id: "switch", label: "Switch pet", icon: "refresh-cw", children: sortedPets(pets).map((pet) => ({
       id: `pet:${pet.id}`, label: pet.name, checked: pet.id === current,
     })) },
     { id: "greet", label: "Say hi", icon: "message-square" },
@@ -176,27 +179,121 @@ function menuPoint(rect, view, width = 192, height = 0) {
   };
 }
 
-function observePetMenu(document, rect, choices, preview) {
+function pickerColumn(root, pet, width, viewportWidth) {
+  const gap = 4;
+  const left = root.left - width;
+  const right = root.right;
+  const candidates = root.left < pet.left ? [left, right] : [right, left];
+  return candidates.find((x) => x >= gap && x + width <= viewportWidth - gap &&
+    (x + width + gap <= pet.left || x >= pet.right + gap));
+}
+
+function renderPreview(canvas, pet, redraw) {
+  const sprite = Boolean(pet.path || pet.data);
+  const rig = createPetPlayer(canvas, "rig", pet.color, sprite ? undefined : makeActing(pet.id, motionProfile({ form: "animal" })));
+  if (!sprite) canvas.dataset.petArt = pet.id;
+  return sprite ? spritePlayer(canvas, pet, rig, redraw) : rig;
+}
+
+function observePetMenu(document, rect, choices, preview, pets = EMPTY, sourceCanvas) {
   const view = document.defaultView;
   const selector = ".dropdown-glass[role=menu]";
   const itemSelector = '[role="menuitemradio"],[role="menuitemcheckbox"],[role="menuitem"]';
   const existing = new Set(document.querySelectorAll(selector));
   const events = new AbortController();
   let root;
+  let panel;
   let pointer;
+  let dock;
+  let dockName;
+  let dockFrame;
+  let thumbnails;
+  let search = "";
+  let typedAt = 0;
+  const byId = new Map(pets.map((pet) => [pet.id, pet]));
+
+  function paintDock() {
+    if (!dock?.isConnected) return;
+    const canvas = dock.firstElementChild;
+    canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+    canvas.getContext("2d").drawImage(sourceCanvas, 0, 0, canvas.width, canvas.height);
+    dockFrame = view.requestAnimationFrame(paintDock);
+  }
+
+  function placePanel() {
+    if (!panel?.isConnected) return;
+    const bounds = panel.getBoundingClientRect();
+    const rootBounds = root.getBoundingClientRect();
+    const x = pickerColumn(rootBounds, sourceCanvas.getBoundingClientRect(), bounds.width, view.innerWidth);
+    root.toggleAttribute("data-smooth-pets-picker-left", x !== undefined && x < rootBounds.left);
+    if (x !== undefined) {
+      panel.style.setProperty("--smooth-pets-picker-x", `${x}px`);
+      dock?.remove();
+      dock = null;
+      dockName = null;
+    } else {
+      panel.style.removeProperty("--smooth-pets-picker-x");
+      if (!dock && sourceCanvas) {
+        dock = document.createElement("div");
+        dock.className = "smooth-pets-picker-dock";
+        dock.setAttribute("aria-hidden", "true");
+        const canvas = document.createElement("canvas");
+        canvas.width = PET_WIDTH;
+        canvas.height = PET_HEIGHT;
+        dockName = document.createElement("span");
+        dockName.textContent = choices.find((choice) => choice.checked)?.label ?? "Preview";
+        dock.append(canvas, dockName);
+        panel.prepend(dock);
+        paintDock();
+      }
+    }
+  }
+
   function inspect() {
-    if (root?.isConnected) return;
-    root = [...document.querySelectorAll(selector)].find((menu) =>
-      !existing.has(menu) && menu.querySelector('[role="menuitem"][aria-haspopup]')?.textContent.trim() === "Switch pet");
-    // Older hosts do not expose aria-haspopup on their submenu trigger.
-    root ??= [...document.querySelectorAll(selector)].find((menu) =>
-      !existing.has(menu) && menu.firstElementChild?.textContent.trim().startsWith("Switch pet"));
-    if (!root) return;
-    root.dataset.smoothPetsMenu = "";
-    const bounds = root.getBoundingClientRect();
-    const point = menuPoint(rect, view, bounds.width, bounds.height);
-    root.style.left = `${point.x}px`;
-    root.style.top = `${point.y}px`;
+    const menus = [...document.querySelectorAll(selector)];
+    if (!root?.isConnected) {
+      root = menus.find((menu) =>
+        !existing.has(menu) && menu.querySelector('[role="menuitem"][aria-haspopup]')?.textContent.trim() === "Switch pet");
+      // Older hosts do not expose aria-haspopup on their submenu trigger.
+      root ??= menus.find((menu) =>
+        !existing.has(menu) && menu.firstElementChild?.textContent.trim().startsWith("Switch pet"));
+      if (!root) return;
+      root.dataset.smoothPetsMenu = "";
+      const bounds = root.getBoundingClientRect();
+      const point = menuPoint(rect, view, bounds.width, bounds.height);
+      root.style.left = `${point.x}px`;
+      root.style.top = `${point.y}px`;
+    }
+    if (!sourceCanvas || panel?.isConnected) return;
+    const candidate = menus.find((menu) => menu !== root && !existing.has(menu));
+    const rows = candidate && [...candidate.querySelectorAll(itemSelector)];
+    if (!rows?.length || rows.length !== choices.length ||
+        rows.some((row, index) => row.textContent.trim() !== choices[index].label)) return;
+    panel = candidate;
+    panel.dataset.smoothPetsPicker = "";
+    panel.setAttribute("aria-description", "Type a pet name to jump to it.");
+    dock = null;
+    dockName = null;
+    search = "";
+    thumbnails?.disconnect();
+    thumbnails = new view.IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        thumbnails.unobserve(target);
+        const pet = byId.get(target.dataset.petThumbnail);
+        const player = renderPreview(target, pet, () => player.frame(0, true, 1));
+        player.frame(0, true, 1);
+      }
+    }, { root: panel });
+    for (const [index, row] of rows.entries()) {
+      const canvas = document.createElement("canvas");
+      canvas.className = "smooth-pets-picker-thumbnail";
+      canvas.dataset.petThumbnail = choices[index].id.slice(4);
+      canvas.setAttribute("aria-hidden", "true");
+      row.prepend(canvas);
+      thumbnails.observe(canvas);
+    }
+    placePanel();
   }
 
   function reveal(node) {
@@ -205,7 +302,9 @@ function observePetMenu(document, rect, choices, preview) {
     const index = root && panel && panel !== root && !existing.has(panel)
       ? [...panel.querySelectorAll(itemSelector)].indexOf(item) : -1;
     const choice = choices[index];
-    preview(choice && item.textContent.trim() === choice.label ? choice.id.slice(4) : null);
+    const selected = choice && item.textContent.trim() === choice.label ? choice : null;
+    if (dockName) dockName.textContent = selected?.label ?? choices.find((option) => option.checked)?.label ?? "Preview";
+    preview(selected?.id.slice(4) ?? null);
   }
 
   const listener = { capture: true, signal: events.signal };
@@ -223,11 +322,37 @@ function observePetMenu(document, rect, choices, preview) {
     if (focused !== hovered) pointer = null;
     reveal(event.target);
   }, listener);
+  document.addEventListener("keydown", (event) => {
+    if (!panel?.isConnected || !(panel.contains(event.target) || root.contains(event.target)) ||
+        event.key.length !== 1 || !event.key.trim() ||
+        event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    const letters = event.key.toLocaleLowerCase();
+    const rows = [...panel.querySelectorAll(itemSelector)];
+    const start = rows.indexOf(event.target.closest(itemSelector));
+    const now = view.performance.now();
+    search = now - typedAt < 650 ? search + letters : letters;
+    typedAt = now;
+    const match = (prefix, after) => [...rows.slice(after + 1), ...rows.slice(0, after + 1)]
+      .find((row) => row.textContent.trim().toLocaleLowerCase().startsWith(prefix));
+    let next = match(search, search.length === 1 ? start : -1);
+    if (!next && search.length > 1 && [...search].every((letter) => letter === letters)) {
+      search = letters;
+      next = match(search, start);
+    }
+    if (!next) return;
+    event.preventDefault();
+    event.stopPropagation();
+    next.focus();
+    if (dock) next.scrollIntoView({ block: "center" });
+  }, listener);
+  view.addEventListener?.("resize", placePanel, listener);
   const observer = new MutationObserver(inspect);
   observer.observe(document.body, { childList: true, subtree: true });
   return () => {
     events.abort();
     observer.disconnect();
+    thumbnails?.disconnect();
+    if (dockFrame) view.cancelAnimationFrame(dockFrame);
   };
 }
 
@@ -524,12 +649,14 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
     const runtime = scene.current;
     if (!runtime) return;
     const document = event.currentTarget.ownerDocument;
-    const rect = event.currentTarget.getBoundingClientRect();
+    const sourceCanvas = event.currentTarget.closest("[data-pet-actor]")?.querySelector("canvas") ??
+      event.currentTarget.querySelector("[data-pet-actor] canvas");
+    const rect = (sourceCanvas ?? event.currentTarget).getBoundingClientRect();
     const items = petMenu(pets, targetPet.id, options.quiet);
     const dispose = observePetMenu(document, rect, items[0].children, (petId) => {
       setTemporary((previous) => previous?.petId === petId || (!previous && !petId) ? previous :
         petId ? { actorId: id, petId } : null);
-    });
+    }, pets, sourceCanvas);
     menu.current = { dispose };
     runtime.clock.redraw();
     const choice = await host.contextMenu(items,
@@ -644,48 +771,131 @@ const PROVIDER_LABELS = {
   opencode: "OpenCode", fx: "fx", kiro: "Kiro", muse: "Muse Code", pi: "Pi",
 };
 
-function LiveLibrary({ pets, remove, ui }) {
+function previewBeats(pet) {
+  const beats = [["walk", pet.form === "hover" ? "Glide" : "Move", 1200], ["work", "Work", 1350],
+    ["greet", "Say hi", 780], ["sleep", "Sleep", 1000]];
+  if (["archive-deepseek", "extra-deepseek-desktop-whale", "extra-deepseek-blue-whale"].includes(pet.id)) {
+    beats.push(["hop", "Splash", 850]);
+  } else if (pet.form !== "hover" && pet.form !== "emblem") {
+    beats.push(["hop", "Hop", 860]);
+  }
+  beats.push(["delegate", "Handoff", CEREMONIES.delegate.duration]);
+  return beats;
+}
+
+function LibraryAudition({ pet, ui }) {
+  const canvas = useRef(null);
+  const control = useRef(null);
+  const [beat, setBeat] = useState(null);
+  useLayoutEffect(() => {
+    const node = canvas.current;
+    let playback;
+    let player;
+    const clock = connectPetClock(node.ownerDocument, (time, still) => {
+      if (!player) return;
+      const [action, , duration] = playback?.beat ?? ["idle", "", 0];
+      const age = time - (playback?.at ?? time);
+      if (!still && playback && age >= duration) {
+        const settle = action === "sleep" ? "sleep" : "idle";
+        player.set(settle, time);
+        player.frame(time, false, 1);
+        if (action !== "sleep" && age >= duration + 420) {
+          playback = null;
+          clock.setStill(true);
+        }
+        if (action !== "sleep") return;
+      }
+      const handoff = action === "delegate";
+      const card = handoff && pet.id === "archive-codex" ? taskCardBeat(still ? 800 : age) : null;
+      const pose = card?.pose ?? (handoff ? "present" : action);
+      player.set(pose, time);
+      const accent = card ? { ...card, kind: "task-card" } :
+        handoff ? handoffAccent(age) : eventAccent(pet, pose, age);
+      player.frame(still ? time + ({ hop: 340, greet: 380, work: 460, walk: 390 }[action] ?? 0) : time,
+        still, 1, undefined, undefined, accent);
+    });
+    player = renderPreview(node, pet, () => clock.redraw());
+    control.current = (next) => {
+      playback = { beat: next, at: clock.time };
+      player.set("idle", clock.time);
+      clock.setStill(false);
+      clock.redraw();
+    };
+    clock.setStill(true);
+    clock.redraw();
+    return () => { control.current = null; clock.dispose(); };
+  }, [pet]);
+  return h(host.React.Fragment, null,
+    h("span", { className: "smooth-pets-audition-art", "aria-hidden": true },
+      h("canvas", { ref: canvas, width: PET_WIDTH, height: PET_HEIGHT })),
+    h("div", { className: "smooth-pets-beats", role: "group", "aria-label": "Preview an animation" },
+      previewBeats(pet).map((current) =>
+        h(ui.Button, { key: current[0], size: "xs", variant: "outline", "aria-pressed": beat === current[0],
+          onClick: () => { setBeat(current[0]); control.current?.(current); } }, current[1]))));
+}
+
+function LiveLibrary({ pets, remove, ui, onChoose, selected }) {
   const library = useRef(null);
   const signature = pets.map((pet) => pet.id).join("|");
   useLayoutEffect(() => {
     const node = library.current;
     const players = new Map();
+    const byId = new Map(pets.map((pet) => [pet.id, pet]));
+    let active = null;
+    let start = 0;
     const clock = connectPetClock(node.ownerDocument, (time, still) => {
-      for (const { player, start } of players.values()) {
-        const preview = previewPose(time - start);
-        player.set(still ? "idle" : preview.action, time);
-        player.frame(time, still, still ? 1 : preview.face);
-      }
+      const player = players.get(active);
+      if (!player) return;
+      const preview = previewPose(time - start);
+      player.set(still ? "idle" : preview.action, time);
+      player.frame(time, still, still ? 1 : preview.face);
     });
+    function activate(target) {
+      const next = target?.closest?.("article")?.querySelector("[data-library-pet]");
+      if (active === next) return;
+      const previous = players.get(active);
+      previous?.set("idle", clock.time);
+      previous?.frame(clock.time, true, 1);
+      active = next;
+      start = clock.time;
+      clock.setStill(!players.has(active));
+      clock.redraw();
+    }
+    const handlers = new AbortController();
+    const options = { signal: handlers.signal };
+    node.addEventListener("pointerover", (event) => activate(event.target), options);
+    node.addEventListener("pointerleave", () => activate(node.ownerDocument.activeElement), options);
+    node.addEventListener("focusin", (event) => activate(event.target), options);
+    node.addEventListener("focusout", (event) => activate(event.relatedTarget), options);
     const observer = new node.ownerDocument.defaultView.IntersectionObserver((entries) => {
       for (const { target, isIntersecting } of entries) {
         if (!isIntersecting) {
           players.delete(target);
         } else if (!players.has(target)) {
-          const pet = pets.find((item) => item.id === target.dataset.libraryPet);
+          const pet = byId.get(target.dataset.libraryPet);
           if (!pet) continue;
-          const sprite = Boolean(pet.path || pet.data);
-          const rig = createPetPlayer(target, "rig", pet.color, sprite ? undefined : makeActing(pet.id, motionProfile({ form: "animal" })));
-          if (!sprite) target.dataset.petArt = pet.id;
-          const player = sprite ? spritePlayer(target, pet, rig, () => {
-            if (players.get(target)?.player === player) clock.redraw();
-          }) : rig;
-          players.set(target, { player, start: clock.time });
+          const paint = () => {
+            if (players.get(target) === player) player.frame(clock.time, true, 1);
+          };
+          const player = renderPreview(target, pet, paint);
+          players.set(target, player);
+          paint();
         }
       }
-      clock.setStill(players.size === 0);
+      clock.setStill(!players.has(active));
       clock.redraw();
     });
     clock.setStill(true);
     for (const canvas of node.querySelectorAll("[data-library-pet]")) observer.observe(canvas);
-    return () => { observer.disconnect(); players.clear(); clock.dispose(); };
+    return () => { handlers.abort(); observer.disconnect(); players.clear(); clock.dispose(); };
   }, [signature]);
   return h("div", { ref: library, className: "smooth-pets-library" }, pets.map((pet) =>
-    h("article", { key: pet.id, className: "smooth-pets-library-card" },
+    h("article", { key: pet.id, className: "smooth-pets-library-card", "data-selected": pet.id === selected },
       h("span", { className: "smooth-pets-library-badge" }, pet.data ? "Custom" : pet.id.startsWith("desk-") ? "Desk Pets" : pet.path ? "Mascot pack" : "Built-in"),
       h("span", { className: "smooth-pets-preview", "aria-hidden": true },
         h("canvas", { "data-library-pet": pet.id, width: PET_WIDTH, height: PET_HEIGHT })),
-      h("strong", null, pet.name),
+      h(ui.Button, { size: "xs", variant: "ghost", className: "smooth-pets-card-name", onClick: () => onChoose(pet.id),
+        "aria-label": `Preview and assign ${pet.name}` }, pet.name),
       pet.data && h(ui.Button, { size: "xs", variant: "ghost", onClick: () => remove(pet.id) }, "Remove"),
     )));
 }
@@ -693,20 +903,31 @@ function LiveLibrary({ pets, remove, ui }) {
 function PlacementSettings({ ui }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [audition, setAudition] = useState("");
+  const [assignmentMessage, setAssignmentMessage] = useState("");
+  const [destination, setDestination] = useState("default");
+  const settings = useRef(null);
   const input = useRef(null);
   const preferences = host.storage.use("preferences", PREFS);
   const library = libraryOf(host.storage.use("library", EMPTY));
   const assignments = host.storage.use("assignments", ASSIGNMENTS) ?? ASSIGNMENTS;
   const chat = host.chat?.last();
   const providers = new Map(Object.entries(PROVIDER_LABELS));
+  const instances = new Set();
   for (const provider of chat?.providers ?? EMPTY) {
-    if (provider.instanceId) providers.set(provider.instanceId, provider.displayName ?? provider.name ?? PROVIDER_LABELS[provider.driver] ?? provider.instanceId);
+    if (!provider.instanceId) continue;
+    providers.set(provider.instanceId, provider.displayName ?? provider.name ?? PROVIDER_LABELS[provider.driver] ?? provider.instanceId);
+    instances.add(provider.instanceId);
   }
   providers.set("default", "Other agents");
+  const providerLabels = new Map([...providers].map(([key, label]) =>
+    [key, instances.has(key) && [...providers.values()].filter((value) => value === label).length > 1
+      ? `${label} (${key})` : label]));
   const checked = preferencesOf(preferences);
-  const save = (key, value) => {
-    setMessage("");
-    return host.storage.set(key, value).catch(() => setMessage("Couldn’t save pet settings."));
+  const save = (key, value, confirmation = "", feedback = setMessage) => {
+    feedback("");
+    return host.storage.set(key, value).then(() => feedback(confirmation))
+      .catch(() => feedback("Couldn’t save pet settings. Try that change again."));
   };
   const change = (key, value) => save("preferences", { ...preferencesOf(host.storage.get("preferences", PREFS)), [key]: value });
   const slider = (key, label, min, max, step, percent = false) =>
@@ -715,7 +936,11 @@ function PlacementSettings({ ui }) {
         "aria-valuetext": percent ? `${Math.round(checked[key] * 100)}%` : undefined,
         onChange: (e) => change(key, Number(e.target.value)) }),
       h("output", null, percent ? `${Math.round(checked[key] * 100)}%` : checked[key])));
-  const pets = [...MASCOT_CATALOG, ...COMPANIONS, ...library];
+  const pets = sortedPets([...MASCOT_CATALOG, ...COMPANIONS, ...library]);
+  const selectedPet = pets.find((pet) => pet.id === audition) ??
+    resolvePet(pets, assignments, "default") ?? pets[0];
+  const target = providerLabels.has(destination) || destination === "buddy" ? destination : "default";
+  const destinations = [...providerLabels, ["buddy", "Idle playmate"]];
   const selection = (label, value, values, onValueChange) => h(ui.Select, { value, onValueChange },
     h(ui.SelectTrigger, { size: "sm", className: "w-full sm:w-52", "aria-label": label },
       h(ui.SelectValue, null, values.find(([key]) => key === value)?.[1] ?? label)),
@@ -723,22 +948,36 @@ function PlacementSettings({ ui }) {
       values.map(([key, name]) => h(ui.SelectItem, { key, value: key }, name))),
   );
   const row = (key, title, control, description) => h(ui.Row, { key, title, control, description });
-  return h("div", { className: "smooth-pets-settings" },
-    h(ui.Section, { title: "Pet for each agent" }, [...providers].map(([key, label]) => {
-      const options = [["auto", key === "default" ? "Dafeiyu (default)" : "By model name / fallback"],
+  const jump = (section) => {
+    const sectionNode = settings.current?.querySelector(`[data-pet-section="${section}"]`);
+    const nav = settings.current?.querySelector("nav");
+    if (sectionNode && nav) sectionNode.style.scrollMarginBlockStart = `${nav.offsetHeight + 8}px`;
+    sectionNode?.scrollIntoView({ block: "start" });
+    (sectionNode?.querySelector("[data-pet-jump-focus]") ?? sectionNode)?.focus({ preventScroll: true });
+  };
+  const section = (key, title, content) =>
+    h("div", { "data-pet-section": key, tabIndex: -1, role: "group", "aria-label": title }, content);
+  return h("div", { className: "smooth-pets-settings", ref: settings },
+    h("nav", { "aria-label": "Desk pet settings sections", className: "smooth-pets-settings-jump" },
+      [["agents", "Agent pets"], ["subagents", "Subagents"], ["library", "Pet library"], ["behavior", "Behavior and placement"]]
+        .map(([key, label]) => h(ui.Button, { key, size: "xs", variant: "outline", onClick: () => jump(key) }, label))),
+    message && h("p", { role: "status", className: "smooth-pets-settings-message" }, message),
+    section("agents", "Pet for each agent", h(ui.Section, { title: "Pet for each agent" }, [...providerLabels].map(([key, label]) => {
+      const options = [["auto", key === "default" ? "Dafeiyu (default)" : "Automatic"],
         ...pets.map((pet) => [pet.id, pet.name]), ["none", "Hide pet"]];
       const saved = currentPetId(assignments[key]);
       const value = options.some(([id]) => id === saved) ? saved : "auto";
       return row(key, label, selection(label, value, options, (next) => {
         if (next) save("assignments", { ...host.storage.get("assignments", ASSIGNMENTS), [key]: next });
-      }), key === "default" ? "Default pet for agents without a matching mascot or assignment." : undefined);
-    })),
-    h(ui.Section, { title: "Subagents" }, row("visibleSubagents", "Show at most",
+      }), key === "default" ? "Default pet for agents without a matching mascot or assignment."
+        : value === "auto" ? "Uses the model’s mascot when available." : undefined);
+    }))),
+    section("subagents", "Subagents", h(ui.Section, { title: "Subagents" }, row("visibleSubagents", "Show at most",
       selection("Show at most", String(checked.visibleSubagents), Array.from({ length: 11 }, (_, i) => [String(i), String(i)]),
         (value) => { if (value != null) change("visibleSubagents", Number(value)); }),
       "Choose 0 for one main pet. Extra subagents are counted in +N."),
-      slider("subagentScale", "Subagent size", 0.4, 2, 0.05, true)),
-    h(ui.Section, { title: "Pet library", headerAction: h(ui.Button, {
+      slider("subagentScale", "Subagent size", 0.4, 2, 0.05, true))),
+    section("library", "Pet library", h(ui.Section, { title: "Pet library", headerAction: h(ui.Button, {
       size: "xs", variant: "outline", disabled: busy || library.length >= 4, onClick: () => input.current.click(),
     }, busy ? "Importing…" : "Add desk pet") },
       h("input", { ref: input, hidden: true, type: "file", accept: "image/png,image/webp",
@@ -762,9 +1001,29 @@ function PlacementSettings({ ui }) {
           }
         },
       }),
-      message && h("p", { role: "status", className: "smooth-pets-settings-message" }, message),
-      h(LiveLibrary, { ui, pets, remove: (id) => save("library", libraryOf(host.storage.get("library", EMPTY)).filter((item) => item.id !== id)) })),
-    h(ui.Section, { title: "Behavior and placement" },
+      h("div", { className: "smooth-pets-audition", "data-pet-section": "audition", tabIndex: -1,
+        role: "group", "aria-label": `Preview ${selectedPet.name}` },
+        h("strong", { "data-pet-jump-focus": "", tabIndex: -1 }, selectedPet.name),
+        h(LibraryAudition, { key: selectedPet.id, pet: selectedPet, ui }),
+        h("div", { className: "smooth-pets-audition-assignment" },
+          selection("Assign pet to", target, destinations, (next) => { if (next) setDestination(next); }),
+          h(ui.Button, { size: "xs", variant: "outline", onClick: () => {
+            const confirmation = `Assigned ${selectedPet.name} to ${destinations.find(([key]) => key === target)[1]}.`;
+            if (target === "buddy") {
+              const current = preferencesOf(host.storage.get("preferences", PREFS));
+              save("preferences", { ...current, buddyPet: selectedPet.id },
+                current.playmateEnabled ? confirmation : `${confirmation} Enable the playmate in Behavior and placement.`,
+                setAssignmentMessage);
+            } else {
+              save("assignments", { ...host.storage.get("assignments", ASSIGNMENTS), [target]: selectedPet.id },
+                confirmation, setAssignmentMessage);
+            }
+          } }, "Assign pet")),
+        h("p", { role: "status", className: "smooth-pets-assignment-message" }, assignmentMessage)),
+      h(LiveLibrary, { ui, pets, selected: selectedPet.id,
+        onChoose: (id) => { setAssignmentMessage(""); setAudition(id); jump("audition"); },
+        remove: (id) => save("library", libraryOf(host.storage.get("library", EMPTY)).filter((item) => item.id !== id)) }))),
+    section("behavior", "Behavior and placement", h(ui.Section, { title: "Behavior and placement" },
       ...[["hidden", "Hide pets"], ["pinned", "Pin the main pet"], ["quiet", "Quiet mode"], ["playmateEnabled", "Show an idle playmate"]].map(([key, label]) =>
         row(key, label, h(ui.Switch, { checked: checked[key], "aria-label": label, onCheckedChange: (value) => change(key, value) }))),
       row("buddyPet", "Buddy mascot",
@@ -778,7 +1037,7 @@ function PlacementSettings({ ui }) {
       row("home", "Pet home", h(ui.Button, { size: "xs", variant: "outline",
         onClick: () => save(MAIN_HOME_KEY, DEFAULT_HOME) }, "Reset pet home"),
         "Drag the pet or focus it with Tab and use the arrow keys to set its home."),
-    ),
+    )),
   );
 }
 

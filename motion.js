@@ -364,14 +364,19 @@ function connectPetClock(document, draw) {
   let paused = false;
 
   function tick(now) {
+    request = 0;
+    if (document.hidden || paused || motion.matches || forceStill) return;
     elapsed += previous === null ? 0 : Math.min(40, now - previous);
     previous = now;
     draw(elapsed, false);
-    request = view.requestAnimationFrame(tick);
+    if (!request && !document.hidden && !paused && !motion.matches && !forceStill) {
+      request = view.requestAnimationFrame(tick);
+    }
   }
 
   function refresh() {
     view.cancelAnimationFrame(request);
+    request = 0;
     previous = null;
     if (document.hidden || paused) return;
     draw(elapsed, motion.matches || forceStill);

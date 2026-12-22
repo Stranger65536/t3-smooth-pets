@@ -305,11 +305,14 @@ test("the native pet menu anchors beside the pet on either side of the window", 
   const manifest = require("../plugin.json");
   const source = manifest.entries.web.map((entry) => fs.readFileSync(path.join(__dirname, "..", entry), "utf8")).join("\n");
   const host = { React: {}, register() {}, settings() {} };
-  const menuPoint = new Function("host", source + "\nreturn menuPoint;")(host);
+  const { menuPoint, pickerColumn } = new Function("host", source + "\nreturn { menuPoint, pickerColumn };")(host);
   const view = { innerWidth: 1000, innerHeight: 600 };
   assert.deepEqual(menuPoint({ left: 300, right: 375, top: 200 }, view), { x: 383, y: 200 });
   assert.deepEqual(menuPoint({ left: 880, right: 955, top: 550 }, view, 180, 150), { x: 692, y: 446 });
   assert.deepEqual(menuPoint({ left: 140, right: 215, top: 120, bottom: 196 }, { ...view, innerWidth: 340 }, 180, 150), { x: 140, y: 204 });
+  assert.equal(pickerColumn({ left: 692, right: 872 }, { left: 880, right: 955 }, 260, 1000), 432);
+  assert.equal(pickerColumn({ left: 383, right: 563 }, { left: 300, right: 375 }, 260, 1000), 563);
+  assert.equal(pickerColumn({ left: 130, right: 310 }, { left: 310, right: 410 }, 260, 460), undefined);
 });
 
 test("scrolling a keyboard-focused pet into view preserves its preview", () => {
@@ -647,7 +650,11 @@ test("the clock freezes when hidden, clamps resumption and clears listeners", ()
     callback(now);
   }
   const drawn = [];
-  const clock = connectPetClock(document, (...frame) => drawn.push(frame));
+  let settleOnFrame = false;
+  const clock = connectPetClock(document, (...frame) => {
+    drawn.push(frame);
+    if (settleOnFrame && !frame[1]) clock.setStill(true);
+  });
   fire(100);
   fire(116);
   assert.equal(clock.time, 16);
@@ -669,9 +676,15 @@ test("the clock freezes when hidden, clamps resumption and clears listeners", ()
   clock.setPaused(false);
   fire(20_000);
   assert.equal(clock.time, 56);
+  settleOnFrame = true;
+  fire(20_016);
+  assert.equal(callbacks.size, 0);
+  assert.deepEqual(drawn.at(-1), [72, true]);
+  settleOnFrame = false;
+  clock.setStill(false);
   motion.matches = true;
   motion.dispatchEvent(new Event("change"));
-  assert.deepEqual(drawn.at(-1), [56, true]);
+  assert.deepEqual(drawn.at(-1), [72, true]);
   assert.equal(callbacks.size, 0);
   clock.dispose();
   motion.matches = false;
