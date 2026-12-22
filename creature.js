@@ -133,9 +133,15 @@ function paintWhaleSplash(ctx, age, entry) {
   ctx.strokeStyle = "#75b9dd";
   ctx.lineWidth = 1.1;
   ctx.stroke();
-  for (const [dx, height] of [[-20, 12], [-10, 18], [12, 20], [22, 10]]) {
-    const y = 3 - height * 4 * t * (1 - t);
-    ellipse(ctx, origin + dx * (0.22 + t), y, 1.5, 2.5 - t, "#a0dbed", dx * 0.025);
+  const drops = [[-22, 12], [-16, 17], [-10, 20], [-4, 13], [7, 21], [12, 18], [18, 10], [23, 13]];
+  for (const [i, [dx, height]] of drops.entries()) {
+    const delay = i % 3 * 0.055;
+    const life = clampUnit((t - delay) / (1 - delay));
+    if (life <= 0 || life >= 1) continue;
+    ctx.globalAlpha = 0.85 * poseWindow(life, 0, 0.10, 0.47, 1);
+    const y = 3 - height * 4 * life * (1 - life);
+    ellipse(ctx, origin + dx * (0.16 + life), y, 1.25 - 0.55 * life, 2.25 - life,
+      i % 2 ? "#a0dbed" : "#c1eff9", dx * 0.025);
   }
   ctx.restore();
 }

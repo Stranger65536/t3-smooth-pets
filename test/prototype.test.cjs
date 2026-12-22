@@ -176,7 +176,7 @@ test("the shipped catalog declares all 43 assets and migrates the retired pet to
   assert.deepEqual(catalog.map((pet) => pet.path), manifest.assets);
   assert.equal(new Set(catalog.map((pet) => pet.id)).size, 43);
   assert.deepEqual(catalog.filter(({ id }) => !anatomical.has(id)).map(({ id }) => id),
-    ["desk-moffy", "desk-dafeiyu"]);
+    ["archive-qwen", "desk-moffy", "desk-dafeiyu"]);
   for (const file of manifest.assets) assert.ok(fs.statSync(path.join(root, file)).size > 0);
   assert.equal(prefs({ companion: true }).playmateEnabled, false);
   assert.equal(prefs({ playmateEnabled: true }).playmateEnabled, true);
@@ -311,6 +311,44 @@ test("the native pet menu anchors beside the pet on either side of the window", 
   assert.deepEqual(menuPoint({ left: 880, right: 955, top: 550 }, view, 180, 150), { x: 692, y: 446 });
   assert.deepEqual(menuPoint({ left: 140, right: 215, top: 120, bottom: 196 }, { ...view, innerWidth: 340 }, 180, 150), { x: 140, y: 204 });
 });
+
+test("scrolling a keyboard-focused pet into view preserves its preview", () => {
+  const manifest = require("../plugin.json");
+  const source = manifest.entries.web.map((entry) => fs.readFileSync(path.join(__dirname, "..", entry), "utf8")).join("\n");
+  let inspect;
+  const observe = new Function("host", "MutationObserver", source + "\nreturn observePetMenu;")(
+    { React: {}, register() {}, settings() {} },
+    class { constructor(callback) { inspect = callback; } observe() {} disconnect() {} },
+  );
+  const events = new Map();
+  const root = {
+    isConnected: true, dataset: {}, style: {},
+    querySelector: () => ({ textContent: "Switch pet" }),
+    getBoundingClientRect: () => ({ width: 190, height: 200 }),
+  };
+  const panel = { querySelectorAll: () => [row] };
+  const row = {
+    textContent: "Qwen",
+    closest: (selector) => selector.includes("dropdown-glass") ? panel : row,
+  };
+  let menus = [];
+  const document = {
+    body: {}, defaultView: { innerWidth: 800, innerHeight: 600 },
+    querySelectorAll: () => menus,
+    addEventListener: (event, callback) => events.set(event, callback),
+    elementFromPoint: () => null,
+  };
+  const previews = [];
+  const dispose = observe(document, { left: 80, right: 180, top: 100, bottom: 190 },
+    [{ id: "pet:archive-qwen", label: "Qwen" }], (pet) => previews.push(pet));
+  menus = [root, panel];
+  inspect();
+  events.get("pointermove")({ clientX: 190, clientY: 100, target: null });
+  events.get("focusin")({ target: row });
+  events.get("scroll")();
+  assert.deepEqual(previews, [null, "archive-qwen"]);
+  dispose();
+});
 const playback = new Function(
   ["motion.js", "placement.js", "choreography.js", "theatrics.js", "behavior.js"].map((file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8")).join("\n") +
   "\nreturn { createBehavior, activeSubagents, clearSegment, layoutAtScale, safePoint, taskCardBeat };",
@@ -379,6 +417,20 @@ test("Codex’s task card moves through ready, catch, offer and expiry", () => {
   assert.equal(offer.pose, "card-offer");
   assert.ok(catching.y > ready.y && catching.y > offer.y);
   assert.equal(playback.taskCardBeat(1380), null);
+});
+
+test("event particles follow contact and expire within the same pet action", () => {
+  const src = ["motion.js", "theatrics.js"].map((file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8")).join("\n");
+  const accent = new Function(src + "\nreturn eventAccent;")();
+  const cat = { id: "archive-cursor", form: "animal" };
+  assert.equal(accent(cat, "walk", 625), null);
+  assert.equal(accent(cat, "hop", 551), null);
+  assert.equal(accent(cat, "hop", 620).kind, "landing");
+  assert.equal(accent(cat, "hop", 797), null);
+  assert.equal(accent(cat, "high-five", 319), null);
+  assert.equal(accent(cat, "high-five", 360).shared, true);
+  assert.equal(accent(cat, "celebrate", 400).kind, "success");
+  assert.equal(accent(cat, "celebrate", 655), null);
 });
 
 test("sleep rolls onto the side and animates four Zs, with a single still alternative", () => {

@@ -29,12 +29,6 @@ const ICON_MORPHS = {
     contours: ["M -22 -27 L -11 -27 L -11 -5 L 10 -27 L 24 -27 L -1 0 L 25 27 L 11 27 L -11 5 L -11 27 L -22 27 Z"],
     dot: [24, -27],
   },
-  "archive-qwen": {
-    colors: ["#234ff3", "#6576fb", "#63beff"],
-    contours: ["M -23 -4 L -12 -25 Q -10 -30 -3 -29 L 19 -29 Q 27 -27 24 -20 L 18 -11 L -3 -11 L -13 8 Z",
-      "M -20 -6 L -8 15 L 7 15 L 1 28 L -18 28 L -31 6 Z",
-      "M 25 -8 L 32 4 L 14 30 L 1 30 L 10 13 L 20 13 L 25 5 L 14 5 Z"],
-  },
   "archive-windsurf": {
     colors: ["#5c6f99", "#1f2539", "#333d55"],
     edge: "#7485a8",

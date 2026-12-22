@@ -216,7 +216,13 @@ function observePetMenu(document, rect, choices, preview) {
   document.addEventListener("scroll", () => {
     if (pointer) reveal(document.elementFromPoint(...pointer));
   }, listener);
-  document.addEventListener("focusin", (event) => reveal(event.target), listener);
+  document.addEventListener("focusin", (event) => {
+    const focused = event.target?.closest?.(itemSelector);
+    const hovered = pointer && document.elementFromPoint(...pointer)?.closest?.(itemSelector);
+    // Scrolling a newly focused row into view must not replay an old pointer.
+    if (focused !== hovered) pointer = null;
+    reveal(event.target);
+  }, listener);
   const observer = new MutationObserver(inspect);
   observer.observe(document.body, { childList: true, subtree: true });
   return () => {
@@ -366,7 +372,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
           actor.poseAt = time;
         }
         const reduced = still || (frozen && !waving && !previewing);
-        const accent = reduced || previewing ? null : effect ?? landingAccent(actor.def, pose, time - actor.poseAt);
+        const accent = reduced || previewing ? null : effect ?? eventAccent(actor.def, pose, time - actor.poseAt);
         actor.player.set(pose, time);
         actor.player.frame(time, reduced, face,
           locomoting && !previewing ? actor.distance / actor.size : undefined, away, accent);
@@ -402,8 +408,9 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       const mainPose = cue?.kind === "success" ? parentStage?.marker || still ? gesture : "present" : CEREMONIES[cue?.kind]?.pose;
       const card = mainCue && !frozen && cue.kind === "delegate" && current.pet.id === "archive-codex"
         ? taskCardBeat(now - cue.at) : null;
+      const handoff = mainCue && !frozen && cue.kind === "delegate" && !card ? handoffAccent(now - cue.at) : null;
       render(main, card?.pose ?? (mainCue ? mainPose : result.main), partnerDirection,
-        placement.position, card ? { ...card, kind: "task-card" } : result.effect);
+        placement.position, card ? { ...card, kind: "task-card" } : handoff ?? result.effect);
       current.actors.forEach((actor, index) => {
         const view = actorsById.get(actor.id);
         if (!view) return;

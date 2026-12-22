@@ -91,7 +91,7 @@ function draw(now, still) {
     lane.canvas.style.transform = `translate(${still ? 0 : travel}px, ${still ? 0 : -16 * rear}px)`;
     const loopOffset = now - time;
     lane.player?.set(action, loopOffset + start);
-    const impact = still || !lane.pet ? null : landingAccent(lane.pet, action, time - start);
+    const impact = still ? null : eventAccent(lane.pet, action, time - start);
     lane.player?.frame(now, still, face, outward + inward, rear, impact);
   }
 }
