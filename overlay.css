@@ -28,6 +28,66 @@
   height: 100px;
 }
 
-body:has([role="dialog"][aria-modal="true"], dialog:modal, [role="alertdialog"]) .smooth-pets-overlay {
+body:has([role="dialog"][aria-modal="true"], dialog:modal, [role="alertdialog"]) :is(.smooth-pets-overlay, .smooth-pets-layer) {
   visibility: hidden;
+}
+
+.smooth-pets-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 18;
+}
+
+.smooth-pets-actor,
+.smooth-pets-overflow {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.smooth-pets-layer canvas {
+  width: 120px;
+  height: 100px;
+}
+
+.smooth-pets-layer canvas,
+.smooth-pets-overlay canvas {
+  transform-origin: 50% 88%;
+}
+
+.smooth-pets-tag,
+.smooth-pets-overflow {
+  border-radius: 5px;
+  padding: 1px 5px;
+  background: var(--background, #23252f);
+  color: var(--foreground, white);
+  font: 11px/16px system-ui, sans-serif;
+}
+
+.smooth-pets-tag {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+}
+
+.smooth-pets-tag:empty {
+  display: none;
+}
+
+.smooth-pets-overflow[data-waiting="true"] {
+  outline: 1px solid #d58d37;
+}
+
+.smooth-pets-settings,
+.smooth-pets-settings label {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.smooth-pets-settings label {
+  grid-auto-flow: column;
+  align-items: center;
 }

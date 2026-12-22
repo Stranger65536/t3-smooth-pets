@@ -6,6 +6,91 @@ const path = require("node:path");
 const test = require("node:test");
 const { connectPetClock, frameIndex, frameTransition, rigPose } = require("../motion.js");
 const { homePoint, normalizedHome, safePoint } = require("../placement.js");
+const { sheetSize } = require("../library.js");
+
+test("legacy sheet dimensions can be rejected before bitmap decoding", () => {
+  const png = Buffer.alloc(24);
+  png.writeUInt32BE(0x89504e47);
+  png.write("IHDR", 12);
+  png.writeUInt32BE(1536, 16);
+  png.writeUInt32BE(2288, 20);
+  assert.deepEqual(sheetSize(png), [1536, 2288]);
+  assert.deepEqual(sheetSize(png.subarray(0, 23)), []);
+});
+const playback = new Function(
+  ["motion.js", "placement.js", "behavior.js"].map((file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8")).join("\n") +
+  "\nreturn { createBehavior, activeSubagents, clearSegment };",
+)();
+
+function behaviorFixture() {
+  const placement = {
+    layout: { bounds: { left: 0, top: 0, right: 600, bottom: 500 }, obstacles: [] },
+    position: { x: 240, y: 200 }, generation: 0, held: false,
+    move(point) { this.position = point; },
+  };
+  const behavior = playback.createBehavior(placement);
+  const input = { status: "idle", identity: "main", options: { home: { x: 0.4, y: 0.4 }, radius: 120, roamEvery: 2, sleepAfter: 8, socialEvery: 4, scale: 1 }, partner: null };
+  return { placement, input, tick: (time, still = false) => behavior(time, still, input) };
+}
+
+test("a roaming pet returns to its saved home to sleep and wakes immediately for work", () => {
+  const { placement, input, tick } = behaviorFixture();
+  tick(0);
+  assert.equal(tick(2000).main, "walk");
+  tick(3600);
+  assert.deepEqual(placement.position, { x: 360, y: 200 });
+  assert.equal(tick(8000).main, "walk");
+  tick(9600);
+  assert.equal(tick(9616).main, "sleep");
+  assert.deepEqual(placement.position, { x: 240, y: 200 });
+  input.status = "work";
+  assert.equal(tick(9632).main, "work");
+});
+
+test("paired actions synchronize both poses and cancel if one actor disappears", () => {
+  const { input, tick } = behaviorFixture();
+  input.options.roamEvery = 20;
+  input.partner = { x: 360, y: 200 };
+  tick(0);
+  tick(4000);
+  assert.equal(tick(4150).main, "walk");
+  const contact = tick(4430);
+  assert.equal(contact.main, "high-five");
+  assert.equal(contact.buddy, "high-five");
+  input.partner = null;
+  assert.equal(tick(4446).main, "idle");
+  input.status = "wait";
+  assert.equal(tick(4462, true).main, "wait");
+});
+
+test("roaming cannot cross a protected region and subagent overflow is bounded", () => {
+  const { placement } = behaviorFixture();
+  placement.layout.obstacles.push({ left: 350, right: 385, top: 170, bottom: 340 });
+  assert.equal(playback.clearSegment({ x: 100, y: 200 }, { x: 460, y: 200 }, placement.layout), false);
+  const result = playback.activeSubagents([
+    { id: "a", status: "pending" }, { id: "a", status: "running" }, { id: "b", status: "running" },
+    { id: "c", status: "running" }, { id: "d", status: "waiting" }, { id: "e", status: "completed" },
+  ]);
+  assert.equal(result.visible.length, 3);
+  assert.equal(result.visible[0].status, "running");
+  assert.equal(result.overflow, 1);
+  assert.equal(result.waiting, true);
+});
+
+test("repeated status, roster and visibility changes keep a long session in bounds", () => {
+  const { input, placement, tick } = behaviorFixture();
+  for (let time = 0; time <= 30 * 60 * 1000; time += 40) {
+    const phase = Math.floor(time / 5000) % 6;
+    input.status = phase === 1 ? "work" : phase === 2 ? "wait" : "idle";
+    input.partner = phase === 4 ? null : { x: 360, y: 200 };
+    if (time % 10000 === 0) placement.generation++;
+    const result = tick(time, phase === 5);
+    assert.ok(placement.position.x >= 0 && placement.position.x <= 600);
+    assert.ok(placement.position.y >= 0 && placement.position.y <= 500);
+    if (input.status !== "idle") assert.equal(result.main, input.status);
+    if (!input.partner) assert.notEqual(result.main, "high-five");
+  }
+});
 
 test("normalization preserves a home across viewport resizing and a collapsed axis", () => {
   const home = { x: 0.25, y: 0.75 };

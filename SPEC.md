@@ -89,4 +89,13 @@ The animation comparison can run once the fixture exists while the host slot is 
 
 Desk Pets’ reference suite passed all 16 tests. The neighboring T3EX suite initially stopped on registry fixture digests. A temporary LF checkout passed that check and continued until a Windows symlink privilege error. The ZIP helper was unavailable. The suite’s generic archive test looked in `app.asar` and could not find the Windows chat module. A read-only check of the correct `server.asar` archives confirmed the pristine chat asset hash and the installed T3EX chat hook. Release verification needs a Windows-aware archive fixture. Overlay behavior and motion quality require the implementation spikes above.
 
+### Windows release candidate 0.3.0
+
+- Disposable Windows T3EX 0.1.17 kept a single scene from a no-thread view into Settings. Drag, cancellation, keyboard placement, reload, resize, and native-dialog clearance passed.
+- The native scene showed greeting, roaming, paired approach, synchronized high-five, and sleep using short test intervals. The fixture suite also covers interruption, blocked movement, bounded overflow, and 30 minutes of simulated state updates.
+- A real GPT-6 Luna turn on the disposable profile with Orchestrator enabled showed the main pet working, a subagent pet appearing and then both status and subagent clearing on completion.
+- T3EX accepted the local folder and the release ZIP. A deliberately invalid replacement restored the working extension. The stock Windows archive patcher rejected already patched archives before writing output. Native Settings accepted a valid legacy sheet, rejected invalid dimensions, applied pet selection, and recovered a hidden pet.
+- Desk Pets, Orchestrator, and Smooth Pets all appeared enabled in the native Extensions list in both themes. The candidate also installed and displayed its main-chat pet in the stock host without the window patch.
+- A short native foreground comparison measured 4.3 ms p95 frame intervals with the overlay enabled and 4.6 ms with it disabled. Separately, the 30-minute Windows Chromium fixture at 60 Hz recorded 108,018 frames, a 17 ms p95 frame interval, and a 0.2 ms p95 draw submission. GitHub distribution is deferred for this local candidate.
+
 Sources: [Desk Pets reference](https://github.com/ZiHao256/t3x-desk-pets/tree/01a06d1), [T3EX extension API](https://github.com/ZiHao256/t3code-extensions/blob/main/docs/writing-extensions.en.md), [T3EX publishing guide](https://github.com/ZiHao256/t3code-extensions/blob/main/docs/publishing.en.md).

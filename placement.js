@@ -59,7 +59,32 @@ function safePoint(point, bounds, obstacles) {
   return best;
 }
 
-function bindPlacement(element, readHome, saveHome) {
+function clearSegment(from, to, layout) {
+  if (!from || !to || layout.unavailable) return false;
+  const { bounds, obstacles } = layout;
+  if ([from, to].some(({ x, y }) => x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom)) return false;
+  return !obstacles.some((rect) => {
+    const ranges = [
+      [from.x, to.x, rect.left - BODY.right, rect.right - BODY.left],
+      [from.y, to.y, rect.top - BODY.bottom, rect.bottom - BODY.top],
+    ];
+    let enter = 0;
+    let leave = 1;
+    for (const [start, end, lo, hi] of ranges) {
+      if (start === end) {
+        if (start <= lo || start >= hi) return false;
+        continue;
+      }
+      const a = (lo - start) / (end - start);
+      const b = (hi - start) / (end - start);
+      enter = Math.max(enter, Math.min(a, b));
+      leave = Math.min(leave, Math.max(a, b));
+    }
+    return enter < leave;
+  });
+}
+
+function bindPlacement(element, readHome, saveHome, onLayout) {
   const document = element.ownerDocument;
   const view = document.defaultView;
   const listeners = new AbortController();
@@ -67,6 +92,10 @@ function bindPlacement(element, readHome, saveHome) {
   let drag = null;
   let position = null;
   let scheduled = 0;
+  let generation = 0;
+  let layout;
+  let protectedNodes = new Set();
+  const controlSizes = new view.ResizeObserver(schedule);
 
   function measure() {
     const root = document.documentElement;
@@ -78,6 +107,7 @@ function bindPlacement(element, readHome, saveHome) {
     const bounds = { left, top, right: Math.max(left, right - PET_WIDTH), bottom: Math.max(top, bottom - PET_HEIGHT) };
     if (right - left < PET_WIDTH || bottom - top < PET_HEIGHT) return { bounds, obstacles: [], unavailable: true };
     const obstacles = [];
+    const visibleControls = new Set();
     let modal = false;
     for (const node of document.querySelectorAll(CONTROLS)) {
       if (element.contains(node)) continue;
@@ -87,7 +117,11 @@ function bindPlacement(element, readHome, saveHome) {
       if (style.visibility !== "visible" || style.pointerEvents === "none") continue;
       if (node.matches(MODALS)) modal = true;
       obstacles.push(rect);
+      visibleControls.add(node);
     }
+    for (const node of protectedNodes) if (!visibleControls.has(node)) controlSizes.unobserve(node);
+    for (const node of visibleControls) if (!protectedNodes.has(node)) controlSizes.observe(node);
+    protectedNodes = visibleControls;
     return { bounds, obstacles, unavailable: modal };
   }
 
@@ -98,9 +132,11 @@ function bindPlacement(element, readHome, saveHome) {
   }
 
   function refresh() {
-    const layout = measure();
+    layout = measure();
+    generation++;
     if (drag) finish(false, layout);
     else paint(layout.unavailable ? null : safePoint(homePoint(readHome(), layout.bounds), layout.bounds, layout.obstacles));
+    onLayout?.();
   }
 
   function schedule() {
@@ -111,8 +147,10 @@ function bindPlacement(element, readHome, saveHome) {
     });
   }
 
-  function finish(commit, layout = measure()) {
+  function finish(commit, nextLayout = measure()) {
     if (!drag) return;
+    layout = nextLayout;
+    generation++;
     const previous = drag;
     drag = null;
     delete element.dataset.dragging;
@@ -142,6 +180,7 @@ function bindPlacement(element, readHome, saveHome) {
       return;
     }
     element.dataset.dragging = "true";
+    generation++;
     event.preventDefault();
     event.stopPropagation();
   }, { ...options, capture: true });
@@ -196,22 +235,33 @@ function bindPlacement(element, readHome, saveHome) {
   view.addEventListener("resize", refresh, options);
   view.addEventListener("hashchange", refresh, options);
   view.visualViewport?.addEventListener("resize", refresh, options);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) finish(false);
+    else refresh();
+  }, options);
   document.addEventListener("scroll", schedule, { ...options, capture: true });
   const observer = new MutationObserver((changes) => {
-    const affectsControls = changes.some(({ target, addedNodes, removedNodes }) =>
-      !element.contains(target) && [...addedNodes, ...removedNodes].some((node) =>
-        node.nodeType === 1 && (node.matches(CONTROLS) || node.querySelector(CONTROLS))));
+    const hasControl = (node) => node.nodeType === 1 && (node.matches(CONTROLS) || node.querySelector(CONTROLS));
+    const affectsControls = changes.some(({ target, addedNodes, removedNodes, type }) =>
+      !element.contains(target) && (type === "attributes" ? hasControl(target) :
+        [...addedNodes, ...removedNodes].some(hasControl)));
     if (!affectsControls) return;
     if (drag && document.querySelector(MODALS)) finish(false);
     else schedule();
   });
-  observer.observe(document.body, { childList: true, subtree: true });
+  observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ["aria-modal", "aria-expanded", "open", "role"] });
   refresh();
   return {
     refresh,
+    get layout() { return layout; },
+    get position() { return position; },
+    get generation() { return generation; },
+    get held() { return Boolean(drag); },
+    move(point) { if (!drag) paint(point); },
     dispose() {
       listeners.abort();
       observer.disconnect();
+      controlSizes.disconnect();
       view.cancelAnimationFrame(scheduled);
       if (drag && element.hasPointerCapture(drag.id)) element.releasePointerCapture(drag.id);
     },
@@ -219,5 +269,5 @@ function bindPlacement(element, readHome, saveHome) {
 }
 
 if (typeof module === "object" && module.exports) {
-  module.exports = { homePoint, normalizedHome, safePoint };
+  module.exports = { homePoint, normalizedHome, safePoint, clearSegment };
 }

@@ -1,0 +1,225 @@
+diff --git a/docs/writing-extensions.en.md b/docs/writing-extensions.en.md
+index bef36ff..c6eab4a 100644
+--- a/docs/writing-extensions.en.md
++++ b/docs/writing-extensions.en.md
+@@ -40,6 +40,7 @@ The fields follow T3's draft plugin format (the `plugin.json` in [#40222](https:
+ |---|---|
+ | `host.React`, `host.h` | T3's own React and `createElement` |
+ | `host.register(slot, Component)` | Mounts a component into a slot; returns an unregister function |
++| `host.supportsSlot?.(slot)` | Checks for an optional slot. Use this before registering when supporting hosts released before the slot was added |
+ | `host.settings(Component)` | The extension's settings panel; `ui` in its props holds T3's native `Section` / `Row` / `Switch` / `Button` / `Input` / `Select` / `SelectTrigger` / `SelectValue` / `SelectPopup` / `SelectItem` |
+ | `host.storage.get/set/subscribe/use(key, fallback)` | The extension's own persistent storage (IndexedDB); `use` is a React hook. Once the extension is disabled, `set` is rejected, including for async work that comes back after a reload, upgrade or uninstall |
+ | `host.files.list/text/url(path)` | Files in the extension package; `url` gives an asset's data URL |
+@@ -64,6 +65,7 @@ Slots:
+ | slot | Mode | Props the component receives |
+ |---|---|---|
+ | `chat.overlay` | Every extension renders | `threadKey`, `awaiting` (`"approval"`/`"input"`/`null`), `working`, `error`, `runStatus`, `providerInstanceId`, `driver`, `providers`, `model`, `subagents`, `context` (context usage: `usedTokens`, `maxTokens`, `usedPercentage`, `autoCompactThreshold`; `null` when unavailable), `compacting` (history is being compacted), `embedded` (true in side chat). Threads popped out into their own window (T3 0.1.16 and later) don't mount this slot; extensions follow the main window's thread view only |
++| `window.overlay` | Every enabled extension renders once in the main window | `{ chat }`: the live primary thread snapshot, or `null` in Settings and other views without an active thread. Active chat uses project and environment enablement; a null snapshot uses global enablement. Embedded chats and pop-outs have their own lifetime and do not publish here. Components should preserve native input outside their interactive elements. Extensions with a chat fallback can detect this slot with `host.supportsSlot?.("window.overlay")` |
+ | `composer.effort` | The last enabled extension replaces the native level list | `label`, `steps[{id,label,description,isDefault}]`, `activeIndex`, `defaultIndex`, `disabled`, `select(index)` |
+ 
+ An error in an extension's component only affects that extension: its overlay isn't rendered, `composer.effort` falls back to the native list, and the error shows on the extension's row. For colors, use T3's theme variables (`var(--foreground)`, `var(--muted-foreground)`, `var(--border)`, etc.); `html.dark` means dark mode.
+diff --git a/host/core.js b/host/core.js
+index 831ee17..ceb9f0c 100644
+--- a/host/core.js
++++ b/host/core.js
+@@ -81,6 +81,7 @@ function useStored(key, fallback) {
+ 
+ const records = new Map(); // id -> { manifest, files, source, status, error, settings, dispose }
+ const slotEntries = Object.fromEntries(Object.keys(SLOTS).map((s) => [s, []]));
++const windowChat = createWindowChatStore();
+ const hostWatchers = new Set();
+ let hostVersion = 0;
+ let lastChat = null;
+@@ -289,6 +290,7 @@ function makeApi(rec, life) {
+     manifest: structuredClone(rec.manifest), // 副本：宿主按 rec.manifest 授权、存盘，扩展改不到
+     React,
+     h: React.createElement,
++    supportsSlot: (slot) => Object.hasOwn(SLOTS, slot),
+     register(slot, Component) {
+       if (!SLOTS[slot]) throw new Error(L(`未知挂载点：${slot}`, `Unknown extension slot: ${slot}`));
+       if (!life.alive) return noop;
+@@ -414,7 +416,17 @@ function ChatOverlay({ state }) {
+   useHostVersion();
+   useLang();
+   const driver = state.providers?.find?.((p) => p.instanceId === state.providerInstanceId)?.driver ?? null;
+-  const full = Object.freeze({ ...state, driver }); // chat.last() 把它交给扩展：环境 ID 决定 agent 发到哪，不能被改
++  const full = React.useMemo(() => Object.freeze({ ...state, driver }), [state, driver]);
++  const owner = React.useRef(null);
++  if (owner.current === null) owner.current = {};
++  React.useLayoutEffect(() => {
++    if (state.embedded) return;
++    const token = owner.current;
++    return () => windowChat.clear(token);
++  }, [state.embedded]);
++  React.useLayoutEffect(() => {
++    if (!state.embedded) windowChat.publish(owner.current, full.threadKey ? full : null);
++  }, [state.embedded, full]);
+   React.useEffect(() => {
+     if (!state.embedded) {
+       lastChat = full;
+@@ -426,6 +438,16 @@ function ChatOverlay({ state }) {
+   );
+ }
+ 
++// Render once beside the app router. Keep the extension's key across route
++// changes so its scene survives when the extension stays enabled in scope.
++function WindowOverlay() {
++  useHostVersion();
++  const chat = React.useSyncExternalStore(windowChat.subscribe, windowChat.get);
++  return slotEntries["window.overlay"].filter((e) => enabledAt(e.rec, chat)).map((e) =>
++    React.createElement(Guard, { key: e.key, rec: e.rec, fallback: null }, React.createElement(e.Component, { chat })),
++  );
++}
++
+ // 挂载点 composer.effort：替换输入框“推理强度”面板里的档位列表。
+ function EffortSlot({ props, Default }) {
+   useHostVersion();
+diff --git a/host/pure.js b/host/pure.js
+index 85477c9..4fa9159 100644
+--- a/host/pure.js
++++ b/host/pure.js
+@@ -21,7 +21,33 @@ const SYSTEM_API_VERSION = 8;
+ const REGISTRY_VERSION = 1; // 注册表格式没变
+ const TAG = "[t3x]";
+ // add：所有扩展的组件都渲染；replace：最后启用的那个替换原生组件。
+-const SLOTS = { "chat.overlay": "add", "composer.effort": "replace" };
++const SLOTS = { "chat.overlay": "add", "composer.effort": "replace", "window.overlay": "add" };
++
++// Use a separate live snapshot. The existing chat.last() intentionally keeps
++// the last chat for settings and commands even after its view unmounts.
++function createWindowChatStore() {
++  let owner = null;
++  let chat = null;
++  const watchers = new Set();
++  return {
++    get: () => chat,
++    subscribe(fn) {
++      watchers.add(fn);
++      return () => watchers.delete(fn);
++    },
++    publish(nextOwner, nextChat) {
++      owner = nextOwner;
++      chat = nextChat;
++      for (const fn of watchers) fn();
++    },
++    clear(previousOwner) {
++      if (owner !== previousOwner) return;
++      owner = null;
++      chat = null;
++      for (const fn of watchers) fn();
++    },
++  };
++}
+ const ID_RE = /^[a-z0-9][a-z0-9.-]{1,63}$/;
+ const PATH_RE = /^(?!\/)(?!.*\.\.)[\w./-]+$/;
+ 
+@@ -325,4 +351,4 @@ async function t3xUnzip(bytes, { maxFile = 5 << 20, maxTotal = 20 << 20, maxEntr
+ }
+ 
+ // @node-only
+-if (typeof module === "object") module.exports = { t3xScopeKeys, t3xEnabledAt, t3xLocalesError, t3xEntryList, t3xCheckManifest, t3xCheckRegistry, t3xEffortModel, t3xParseGithub, t3xRawUrl, t3xNewerVersion, t3xUnzip, GITHUB_TOPIC, SLOTS, API_VERSION, SERVER_API_VERSION, AGENT_API_VERSION };
++if (typeof module === "object") module.exports = { t3xScopeKeys, t3xEnabledAt, t3xLocalesError, t3xEntryList, t3xCheckManifest, t3xCheckRegistry, t3xEffortModel, t3xParseGithub, t3xRawUrl, t3xNewerVersion, t3xUnzip, createWindowChatStore, GITHUB_TOPIC, SLOTS, API_VERSION, SERVER_API_VERSION, AGENT_API_VERSION };
+diff --git a/install.cjs b/install.cjs
+index 0931317..cf90254 100644
+--- a/install.cjs
++++ b/install.cjs
+@@ -9,7 +9,7 @@ const fs = require("node:fs");
+ const os = require("node:os");
+ const path = require("node:path");
+ const { readAsar, findOne, writeAsar, checkModuleSyntax, sha256 } = require("./lib/asar.cjs");
+-const { T3_VERSION, PROFILE_NAME, chatPatch, appearancePatch, routePatch, updateServersPatch, updateLinkPatch, navPatch, navIconPatch, i18nPatch, contextMenuPatch, userDataPatch } = require("./lib/patch.cjs");
++const { T3_VERSION, PROFILE_NAME, chatPatch, windowOverlayPatch, appearancePatch, routePatch, updateServersPatch, updateLinkPatch, navPatch, navIconPatch, i18nPatch, contextMenuPatch, userDataPatch } = require("./lib/patch.cjs");
+ const { preloadPatch, mainServerPatch, serverPatch } = require("./lib/patch-server.cjs");
+ const { t3xNewerVersion } = require("./host/pure.js");
+ 
+@@ -26,7 +26,7 @@ const PROFILE_DIR = path.join(os.homedir(), "Library", "Application Support", PR
+ const ISOLATED_PORT = "3775";
+ const CACHE_DIR = path.join(os.homedir(), "Library", "Caches", "t3code-extensions"); // 自动更新的下载和结果，见 host/update-main.cjs
+ 
+-const PATCHES = [chatPatch, appearancePatch, routePatch, updateServersPatch, updateLinkPatch, navPatch, navIconPatch, i18nPatch, contextMenuPatch, preloadPatch, mainServerPatch, serverPatch];
++const PATCHES = [chatPatch, windowOverlayPatch, appearancePatch, routePatch, updateServersPatch, updateLinkPatch, navPatch, navIconPatch, i18nPatch, contextMenuPatch, preloadPatch, mainServerPatch, serverPatch];
+ const patchesFor = (isolated) => (isolated ? [...PATCHES, userDataPatch] : PATCHES);
+ 
+ function plist(app, key, format = "raw") {
+diff --git a/lib/build.cjs b/lib/build.cjs
+index 98399b9..e7869a0 100644
+--- a/lib/build.cjs
++++ b/lib/build.cjs
+@@ -52,7 +52,7 @@ function runtime() {
+     hostSource(),
+     'if(typeof document!=="undefined")addStyle(hostCss,"t3x-host");',
+     "boot();",
+-    "return{ChatOverlay,EffortSlot,SettingsPage};",
++    "return{ChatOverlay,EffortSlot,SettingsPage,WindowOverlay};",
+     `})({React:Z,jsx:$,choices:al,agent:{commands:Ig,useCommand:mp,useThreads:zv,useProjects:hy},portal:SE.createPortal,atoms:{registry:tl,server:gs,t3:{server:gs,threads:Ug,threadState:t3xThreadState,threadStatus:dv,shells:pn,environments:U,catalog:bi}},version:${JSON.stringify(PKG.version)}},${JSON.stringify(css)});`,
+     "globalThis.t3xHost=t3xHost;",
+   ].join("\n");
+diff --git a/lib/patch.cjs b/lib/patch.cjs
+index 9d8ab9d..b10e3a4 100644
+--- a/lib/patch.cjs
++++ b/lib/patch.cjs
+@@ -101,6 +101,30 @@ const appearancePatch = {
+ // 0.1.15 起设置搜索、更新按钮、更新链接几个模块在 main 里：路由表、多机更新、发布页链接、设置导航四个补丁打在同一个文件上。
+ const MAIN_HASH = "d4d47eaa38344f01371e371266cdda4de4ddefdb2318edd819f6d95f714582e8";
+ 
++const windowOverlayPatch = {
++  id: "window-overlay",
++  label: "main window overlay",
++  targetRegex: asset("main"),
++  originalHash: MAIN_HASH,
++  marker: "function t3xMainWindowOverlay(",
++  apply(text) {
++    const entry = "children:e&&Q$?(0,Q.jsx)(e,{publishableKey:Q$,children:$$}):$$";
++    // ChatView imports from main. Load it from a committed effect so the app
++    // entry module has finished initializing before the host reads those bindings.
++    const host = [
++      "function t3xMainWindowOverlay(){",
++      "const [Overlay,setOverlay]=Z.useState(null);",
++      "Z.useEffect(()=>{let active=true;",
++      'import("./ChatView-VAnpY6qP.js").then(()=>{if(active)setOverlay(()=>globalThis.t3xHost.WindowOverlay)}).catch(error=>{if(active)console.error("[t3x] Window overlay failed to load",error)});',
++      "return()=>{active=false}},[]);",
++      "return Overlay?(0,Q.jsx)(Overlay,{}):null",
++      "}",
++    ].join("");
++    const children = "children:[e&&Q$?(0,Q.jsx)(e,{publishableKey:Q$,children:$$}):$$,(0,Q.jsx)(t3xMainWindowOverlay,{})]";
++    return stripMap(replaceOnce(text, entry, children, "main window root")) + "\n" + host + "\n";
++  },
++};
++
+ // 路由表：照抄外观页路由的懒加载写法（同一个模块、同一组预加载依赖），只换路径和导出名。W$=设置布局路由。
+ const routePatch = {
+   id: "route",
+@@ -236,4 +260,4 @@ const userDataPatch = {
+   apply: (text) => replaceOnce(text, 'current: "t3code-v2",', `current: "${PROFILE_NAME}/electron",`, "userData 目录名"),
+ };
+ 
+-module.exports = { T3_VERSION, EFFORT_FN, CHAT_POPOUT, CHAT_VIEW_RETURN, PROFILE_NAME, LINUX_PACKAGES, chatPatch, appearancePatch, routePatch, updateServersPatch, updateLinkPatch, navPatch, navIconPatch, i18nPatch, contextMenuPatch, userDataPatch, replaceOnce, stripMap };
++module.exports = { T3_VERSION, EFFORT_FN, CHAT_POPOUT, CHAT_VIEW_RETURN, PROFILE_NAME, LINUX_PACKAGES, chatPatch, windowOverlayPatch, appearancePatch, routePatch, updateServersPatch, updateLinkPatch, navPatch, navIconPatch, i18nPatch, contextMenuPatch, userDataPatch, replaceOnce, stripMap };
+diff --git a/tests/verify.cjs b/tests/verify.cjs
+index ab83b65..7f57835 100644
+--- a/tests/verify.cjs
++++ b/tests/verify.cjs
+@@ -22,6 +22,23 @@ function test(name, fn) {
+   queue.push([name, fn]);
+ }
+ 
++test("window overlay ignores stale chat teardown and releases its subscription", () => {
++  const store = pure.createWindowChatStore();
++  const first = {};
++  const second = {};
++  const snapshots = [];
++  const unsubscribe = store.subscribe(() => snapshots.push(store.get()));
++  assert.equal(store.get(), null);
++  store.publish(first, { threadKey: "first" });
++  store.publish(second, { threadKey: "second" });
++  store.clear(first);
++  assert.equal(store.get().threadKey, "second");
++  store.clear(second);
++  unsubscribe();
++  store.publish(first, { threadKey: "third" });
++  assert.deepEqual(snapshots, [{ threadKey: "first" }, { threadKey: "second" }, null]);
++});
++
+ test("plugin.json 校验", () => {
+   const ok = { id: "demo", apiVersion: 1, name: "Demo", version: "1.0.0", entries: { web: "web.js" } };
+   assert.deepEqual(pure.t3xCheckManifest(ok, { "web.js": "" }).web, ["web.js"]);

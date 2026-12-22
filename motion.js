@@ -194,6 +194,7 @@ function connectPetClock(document, draw) {
   let request = 0;
   let previous = null;
   let elapsed = 0;
+  let forceStill = false;
 
   function tick(now) {
     elapsed += previous === null ? 0 : Math.min(40, now - previous);
@@ -206,8 +207,8 @@ function connectPetClock(document, draw) {
     view.cancelAnimationFrame(request);
     previous = null;
     if (document.hidden) return;
-    draw(elapsed, motion.matches);
-    if (!motion.matches) request = view.requestAnimationFrame(tick);
+    draw(elapsed, motion.matches || forceStill);
+    if (!motion.matches && !forceStill) request = view.requestAnimationFrame(tick);
   }
 
   refresh();
@@ -215,7 +216,12 @@ function connectPetClock(document, draw) {
   motion.addEventListener("change", refresh);
   return {
     get time() { return elapsed; },
-    redraw() { if (!document.hidden) draw(elapsed, motion.matches); },
+    redraw() { if (!document.hidden) draw(elapsed, motion.matches || forceStill); },
+    setStill(value) {
+      if (value === forceStill) return;
+      forceStill = value;
+      refresh();
+    },
     dispose() {
       view.cancelAnimationFrame(request);
       document.removeEventListener("visibilitychange", refresh);

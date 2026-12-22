@@ -1,0 +1,160 @@
+"use strict";
+
+const AMBIENT = Object.freeze({ roamEvery: 9, sleepAfter: 48, radius: 120, socialEvery: 24 });
+const COMPANIONS = Object.freeze([
+  { id: "ember", name: "Ember", color: "orange" },
+  { id: "brook", name: "Brook", color: "blue" },
+]);
+
+function activeSubagents(subagents, limit = 3) {
+  const unique = new Map();
+  for (const child of subagents ?? []) {
+    if (child?.id && ["pending", "running", "waiting"].includes(child.status)) unique.set(child.id, child);
+  }
+  const all = [...unique.values()];
+  return { visible: all.slice(0, limit), overflow: Math.max(0, all.length - limit), waiting: all.slice(limit).some((child) => child.status === "waiting") };
+}
+
+function walkBetween(from, to, time) {
+  const distance = Math.hypot(to.x - from.x, to.y - from.y);
+  return { from, to, start: time, duration: Math.max(220, distance * 13) };
+}
+
+function sampleWalk(walk, time) {
+  const t = clampUnit((time - walk.start) / walk.duration);
+  const progress = t * t * (3 - 2 * t);
+  return {
+    point: { x: walk.from.x + (walk.to.x - walk.from.x) * progress, y: walk.from.y + (walk.to.y - walk.from.y) * progress },
+    done: t === 1,
+  };
+}
+
+function roamTarget(home, here, layout, radius, direction) {
+  for (const sign of [direction, -direction]) {
+    for (const fraction of [1, 0.64, 0.36]) {
+      const x = Math.min(layout.bounds.right, Math.max(layout.bounds.left, home.x + radius * fraction * sign));
+      const target = { x, y: home.y };
+      if (Math.abs(x - here.x) >= 24 && clearSegment(here, target, layout)) return target;
+    }
+  }
+  return null;
+}
+
+function pairTargets(first, second, layout, scale) {
+  const side = Math.sign(second.x - first.x) || 1;
+  const middle = (first.x + second.x) / 2;
+  const a = { x: middle - 32 * scale * side, y: first.y };
+  const b = { x: middle + 32 * scale * side, y: first.y };
+  return clearSegment(first, a, layout) && clearSegment(second, b, layout) ? { a, b, side } : null;
+}
+
+function createBehavior(placement) {
+  let generation = -1;
+  let idleSince = 0;
+  let nextRoam = 0;
+  let nextSocial = 0;
+  let encounter = null;
+  let walk = null;
+  let direction = 1;
+  let face = 1;
+  let home;
+  let homeValue;
+  let homeGeneration;
+  let actorIdentity;
+
+  return function update(time, still, { status, options, partner, identity, seats = [] }) {
+    const { layout, position, held } = placement;
+    if (homeGeneration !== placement.generation || homeValue !== options.home) {
+      homeGeneration = placement.generation;
+      homeValue = options.home;
+      home = layout && !layout.unavailable && safePoint(homePoint(options.home, layout.bounds), layout.bounds, layout.obstacles);
+    }
+    const suspended = held || still || options.quiet || !home || !position;
+    if (generation !== placement.generation || identity !== actorIdentity || suspended || status !== "idle") {
+      actorIdentity = identity;
+      generation = placement.generation;
+      idleSince = time;
+      nextRoam = time + options.roamEvery * 1000;
+      nextSocial = time + options.socialEvery * 1000;
+      walk = null;
+      encounter = null;
+    }
+    const pose = (main, buddy = "idle", point = partner, buddyFace = -1) => ({ main, buddy, point, face, buddyFace });
+    if (suspended || status !== "idle") {
+      if (home && position && !held && (still || options.quiet) &&
+          (home.x !== position.x || home.y !== position.y)) placement.move(home);
+      return pose(status);
+    }
+
+    if (options.pinned) {
+      walk = null;
+      encounter = null;
+      if (home.x !== position.x || home.y !== position.y) placement.move(home);
+      return pose(time - idleSince >= options.sleepAfter * 1000 ? "sleep" : "idle");
+    }
+    if (encounter && !partner) encounter = null;
+    if (encounter) {
+      const { targets, a, b, contact, end } = encounter;
+      face = targets.side;
+      if (time < contact) {
+        placement.move(sampleWalk(a, time).point);
+        return pose("walk", "walk", sampleWalk(b, time).point, -face);
+      }
+      if (time < end) {
+        placement.move(targets.a);
+        return pose("high-five", "high-five", targets.b, -face);
+      }
+      if (!encounter.outA) {
+        encounter.outA = walkBetween(targets.a, a.from, time);
+        encounter.outB = walkBetween(targets.b, b.from, time);
+      }
+      const leaving = sampleWalk(encounter.outA, time);
+      const buddy = sampleWalk(encounter.outB, time);
+      placement.move(leaving.point);
+      if (leaving.done && buddy.done) encounter = null;
+      face = -targets.side;
+      return pose(leaving.done ? "idle" : "walk", buddy.done ? "idle" : "walk", buddy.point, -face);
+    }
+
+    if (walk) {
+      const sample = sampleWalk(walk, time);
+      placement.move(sample.point);
+      if (!sample.done) return pose("walk");
+      walk = null;
+      return pose("idle");
+    }
+    if (time - idleSince >= options.sleepAfter * 1000) {
+      if (Math.hypot(home.x - position.x, home.y - position.y) > 1 && clearSegment(position, home, layout)) {
+        walk = walkBetween(position, home, time);
+        face = Math.sign(home.x - position.x) || face;
+        return pose("walk");
+      }
+      return pose("sleep", "sleep");
+    }
+    if (partner && time >= nextSocial) {
+      const targets = pairTargets(position, partner, layout, options.scale);
+      nextSocial = time + options.socialEvery * 1000;
+      if (targets) {
+        const a = walkBetween(position, targets.a, time);
+        const b = walkBetween(partner, targets.b, time);
+        const contact = time + Math.max(a.duration, b.duration);
+        encounter = { targets, a, b, contact, end: contact + 640 };
+      }
+    }
+    if (partner && nextSocial - time > options.socialEvery * 1000 - 650) return pose("greet", "greet");
+    if (time >= nextRoam) {
+      nextRoam = time + options.roamEvery * 1000;
+      const occupied = seats.map(({ x, y }) => ({ left: x + 24, right: x + 99, top: y + 12, bottom: y + 88 }));
+      const target = roamTarget(home, position, { ...layout, obstacles: [...layout.obstacles, ...occupied] }, options.radius, direction);
+      if (target) {
+        walk = walkBetween(position, target, time);
+        face = Math.sign(target.x - position.x) || face;
+        direction *= -1;
+        return pose("walk");
+      }
+    }
+    return pose("idle");
+  };
+}
+
+if (typeof module === "object" && module.exports) module.exports = { activeSubagents, walkBetween, sampleWalk };
