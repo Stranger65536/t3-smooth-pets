@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "t3_smooth_pets",
+  "project_id": "bfac7b96-02b7-46b4-a98a-a9820421d8d5"
+}
