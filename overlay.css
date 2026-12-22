@@ -28,6 +28,23 @@
   height: 100px;
 }
 
+.smooth-pets-hit {
+  position: absolute;
+  inset: 12px 21px 12px 24px;
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.smooth-pets-overlay[data-dragging="true"] .smooth-pets-hit {
+  cursor: grabbing;
+}
+
+/* Smooth Pets owns the scene while enabled in this window. Desk Pets can
+   remain installed and resumes when this scene is disabled. */
+body:has([data-smooth-pets-owner]) .t3x-pet-stage {
+  display: none !important;
+}
+
 body:has([role="dialog"][aria-modal="true"], dialog:modal, [role="alertdialog"]) :is(.smooth-pets-overlay, .smooth-pets-layer) {
   visibility: hidden;
 }
@@ -47,6 +64,7 @@ body:has([role="dialog"][aria-modal="true"], dialog:modal, [role="alertdialog"])
 }
 
 .smooth-pets-layer canvas {
+  display: block;
   width: 120px;
   height: 100px;
 }

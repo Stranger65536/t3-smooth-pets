@@ -3,7 +3,7 @@
 const { useLayoutEffect, useRef, useState } = host.React;
 const h = host.h;
 const EMPTY = Object.freeze([]);
-const PREFS = Object.freeze({ quiet: false, pinned: false, hidden: false, playmateEnabled: false, maxSubs: 3, scale: 1, ...AMBIENT });
+const PREFS = Object.freeze({ quiet: false, pinned: false, hidden: false, playmateEnabled: false, visibleSubagents: 0, scale: 1, ...AMBIENT });
 const ASSIGNMENTS = Object.freeze({});
 
 function preferencesOf(value) {
@@ -14,7 +14,7 @@ function preferencesOf(value) {
     pinned: value?.pinned === true,
     hidden: value?.hidden === true,
     playmateEnabled: value?.playmateEnabled === true,
-    maxSubs: Math.round(range("maxSubs", 0, 10)),
+    visibleSubagents: Math.round(range("visibleSubagents", 0, 10)),
     scale: range("scale", 0.65, 1),
     radius: range("radius", 40, 220),
     sleepAfter: range("sleepAfter", 5, 180),
@@ -52,19 +52,37 @@ function seatsNear(home, layout, count, radius) {
   return seats;
 }
 
-function Actor({ id, extra, label }) {
+function petMenu(pets, current, quiet) {
+  return [
+    { id: "switch", label: "Switch pet", icon: "refresh-cw",
+      children: pets.map((pet) => ({ id: `pet:${pet.id}`, label: pet.name, checked: pet.id === current })) },
+    { id: "greet", label: "Say hi", icon: "message-square" },
+    { id: "quiet", label: "Quiet mode", checked: quiet },
+    { id: "settings", label: "Desk pet settings…", icon: "settings", separatorBefore: true },
+    { id: "hide", label: "Hide desk pet", icon: "pin-off" },
+  ];
+}
+
+function Actor({ id, extra, label, openMenu }) {
   return h("div", { "data-pet-actor": id, className: extra ? "smooth-pets-actor" : undefined },
     h("canvas", { width: PET_WIDTH, height: PET_HEIGHT, "aria-hidden": true }),
+    h("span", { className: "smooth-pets-hit", "data-pet-hit": id, tabIndex: extra ? 0 : undefined,
+      "aria-label": extra ? `${label ?? "Companion"} pet menu` : undefined,
+      onContextMenu: (event) => openMenu(event, id),
+      onKeyDown: (event) => {
+        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) openMenu(event, id);
+      } }),
     extra && h("span", { className: "smooth-pets-tag" }, label),
   );
 }
 
-function PetScene({ chat, options, pet, home, actors, overflow, overflowWaiting, homeKey, scale }) {
+function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWaiting, homeKey, scale, changePet }) {
   const saved = useRef(home);
   const element = useRef(null);
   const layers = useRef(null);
   const scene = useRef(null);
   const input = useRef(null);
+  const greeting = useRef(null);
   const [saveError, setSaveError] = useState(false);
   const action = actionForChat(chat);
 
@@ -119,8 +137,10 @@ function PetScene({ chat, options, pet, home, actors, overflow, overflowWaiting,
       const result = behave(time, frozen, { status: current.action, identity: current.identity, options: { ...current.options, home: current.home, scale: current.scale }, partner: buddy, seats });
       function render(actor, pose, face) {
         if (!actor) return;
+        const waving = greeting.current?.id === actor.node.dataset.petActor;
+        if (waving) pose = "greet";
         actor.player.set(pose, time);
-        actor.player.frame(time, frozen);
+        actor.player.frame(time, still || (frozen && !waving));
         actor.canvas.style.transform = `scale(${face * current.scale},${current.scale})`;
         if (actor.node.dataset.petState !== pose) actor.node.dataset.petState = pose;
       }
@@ -149,6 +169,8 @@ function PetScene({ chat, options, pet, home, actors, overflow, overflowWaiting,
     scene.current = { placement, clock };
     return () => {
       active = false;
+      if (greeting.current) clearTimeout(greeting.current.timer);
+      greeting.current = null;
       clock.dispose();
       placement.dispose();
       scene.current = null;
@@ -158,25 +180,62 @@ function PetScene({ chat, options, pet, home, actors, overflow, overflowWaiting,
   useLayoutEffect(() => {
     input.current = { pet, actors, home, options, action, scale, overflow,
       identity: `${chat?.environmentId ?? ""}:${chat?.threadKey?.threadId ?? chat?.threadKey ?? ""}:${pet.id}` };
-    scene.current.clock.setStill(options.quiet);
+    scene.current.clock.setStill(options.quiet && !greeting.current);
     scene.current.clock.redraw();
   });
+
+  function greet(id) {
+    if (greeting.current) clearTimeout(greeting.current.timer);
+    const runtime = scene.current;
+    greeting.current = { id, timer: setTimeout(() => {
+      greeting.current = null;
+      runtime.clock.setStill(input.current.options.quiet);
+      runtime.clock.redraw();
+    }, 700) };
+    runtime.clock.setStill(false);
+    runtime.clock.redraw();
+  }
+
+  async function openMenu(event, id) {
+    event.preventDefault();
+    event.stopPropagation();
+    const targetPet = id === "main" ? pet : actors.find((actor) => actor.id === id)?.pet;
+    if (!targetPet) return;
+    const runtime = scene.current;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const choice = await host.contextMenu(petMenu(pets, targetPet.id, options.quiet), {
+      x: event.clientX || rect.left + rect.width / 2,
+      y: event.clientY || rect.top + rect.height / 2,
+    }).catch(() => null);
+    if (scene.current !== runtime) return;
+    if (choice === "settings") host.openSettings();
+    else if (choice === "greet") greet(id);
+    else if (choice === "quiet") {
+      const current = preferencesOf(host.storage.get("preferences", PREFS));
+      host.storage.set("preferences", { ...current, quiet: !current.quiet }).catch(() => {});
+    } else if (choice === "hide" || choice?.startsWith("pet:")) {
+      changePet(id, choice === "hide" ? "none" : choice.slice(4));
+    }
+  }
   return h(host.React.Fragment, null,
     h("div", { ref: element, className: "smooth-pets-overlay", tabIndex: 0,
       "aria-label": `${pet.name}. Use the arrow keys to move and save its home. Press Enter to get its attention.`, "data-pet-action": action,
       onKeyDown(event) {
+        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+          openMenu(event, "main");
+          return;
+        }
         if (event.key !== "Enter") return;
         event.preventDefault();
         event.stopPropagation();
-        scene.current.placement.refresh();
-        scene.current.clock.redraw();
+        greet("main");
       } },
-      h(Actor, { id: "main" }),
+      h(Actor, { id: "main", openMenu }),
       action !== "idle" && h("span", { className: "smooth-pets-tag" }, { work: "Working", wait: "Waiting", error: "Error" }[action]),
       saveError && h("span", { role: "status", className: "smooth-pets-save-error" }, "Pet home couldn’t be saved."),
     ),
     h("div", { ref: layers, className: "smooth-pets-layer" },
-      ...actors.map((actor) => h(Actor, { key: actor.id, id: actor.id, extra: true, label: actor.label })),
+      ...actors.map((actor) => h(Actor, { key: actor.id, id: actor.id, extra: true, label: actor.label, openMenu })),
       h("span", { className: "smooth-pets-overflow", "data-pet-overflow": "", title: overflowWaiting ? "A subagent needs attention" : "More subagents", "data-waiting": overflowWaiting }),
     ),
   );
@@ -187,8 +246,10 @@ function WindowPets({ chat }) {
   const options = preferencesOf(stored);
   const imported = libraryOf(host.storage.use("library", EMPTY));
   const assignments = host.storage.use("assignments", ASSIGNMENTS) ?? ASSIGNMENTS;
+  const [overrides, setOverrides] = useState({});
   const pets = [...MASCOT_CATALOG, ...COMPANIONS, ...imported];
-  const pet = resolvePet(pets, assignments, chat?.providerInstanceId ?? chat?.driver ?? "default", chat?.driver, chat?.model);
+  const key = chat?.providerInstanceId ?? chat?.driver ?? "default";
+  const pet = resolvePet(pets, assignments, key, chat?.driver, chat?.model);
   // Keep the first companion's original home key when upgrading a profile.
   const inheritedHome = host.storage.use("home", DEFAULT_HOME);
   const homeKey = pet?.id === "ember" ? "home" : `home:${pet?.id ?? "hidden"}`;
@@ -196,7 +257,7 @@ function WindowPets({ chat }) {
   const eligible = (chat?.subagents ?? []).map((child) => ({
     ...child, pet: resolvePet(pets, assignments, child.providerInstanceId ?? child.driver ?? "default", child.driver, child.model),
   })).filter((child) => child.pet);
-  const { visible, overflow, waiting } = activeSubagents(eligible, options.maxSubs);
+  const { visible, overflow, waiting } = activeSubagents(eligible, options.visibleSubagents);
   const actors = visible.map((child) => ({
     id: `child:${chat?.environmentId ?? ""}:${chat?.threadKey?.threadId ?? chat?.threadKey ?? ""}:${child.id}`,
     pet: child.pet,
@@ -206,7 +267,26 @@ function WindowPets({ chat }) {
   if (options.playmateEnabled && actors.length === 0 && overflow === 0 && pet) {
     actors.push({ id: "companion", pet: pets.find((candidate) => candidate.id === (pet.id === "desk-codex" ? "desk-clawd" : "desk-codex")), action: "idle" });
   }
-  return options.hidden || !pet ? null : h(PetScene, { chat, options, pet, home, actors, overflow, overflowWaiting: waiting, homeKey, scale: options.scale });
+  const shown = actors.filter((actor) => overrides[actor.id] !== "none").map((actor) => ({
+    ...actor, pet: pets.find((item) => item.id === overrides[actor.id]) ?? actor.pet,
+  }));
+  function changePet(id, next) {
+    if (id === "main") {
+      if (next === "none") {
+        const current = preferencesOf(host.storage.get("preferences", PREFS));
+        host.storage.set("preferences", { ...current, hidden: true }).catch(() => {});
+      } else {
+        host.storage.set("assignments", { ...host.storage.get("assignments", ASSIGNMENTS), [key]: next }).catch(() => {});
+      }
+    } else {
+      setOverrides((previous) => Object.fromEntries([...Object.entries(previous).filter(([actorId]) => actors.some((actor) => actor.id === actorId)), [id, next]]));
+    }
+  }
+  return h(host.React.Fragment, null,
+    h("span", { "data-smooth-pets-owner": "", hidden: true }),
+    options.hidden || !pet ? null : h(PetScene, { chat, options, pet, pets, home, actors: shown, overflow,
+      overflowWaiting: waiting, homeKey, scale: options.scale, changePet }),
+  );
 }
 
 function ChatPets(chat) {
@@ -270,10 +350,10 @@ function PlacementSettings({ ui }) {
         if (next) save("assignments", { ...host.storage.get("assignments", ASSIGNMENTS), [key]: next });
       }), key === "default" ? "Default pet for agents without a matching mascot or assignment." : undefined);
     })),
-    h(ui.Section, { title: "Subagents" }, row("maxSubs", "Show at most",
-      selection("Show at most", String(checked.maxSubs), Array.from({ length: 11 }, (_, i) => [String(i), String(i)]),
-        (value) => { if (value != null) change("maxSubs", Number(value)); }),
-      "Extra subagents and pets that don’t fit are counted in +N.")),
+    h(ui.Section, { title: "Subagents" }, row("visibleSubagents", "Show at most",
+      selection("Show at most", String(checked.visibleSubagents), Array.from({ length: 11 }, (_, i) => [String(i), String(i)]),
+        (value) => { if (value != null) change("visibleSubagents", Number(value)); }),
+      "Choose 0 for one main pet. Extra subagents are counted in +N.")),
     h(ui.Section, { title: "Pet library", headerAction: h(ui.Button, {
       size: "xs", variant: "outline", disabled: busy || library.length >= 4, onClick: () => input.current.click(),
     }, busy ? "Importing…" : "Add desk pet") },

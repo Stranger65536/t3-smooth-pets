@@ -8,6 +8,8 @@ Load this project as a local extension in **Settings → Extensions**. Stock T3E
 
 Drag the main pet by its body to set its home. Protected controls retain their pointer input. Press Escape to cancel the drag, or focus the pet with Tab and move it with the arrow keys. Shift increases the step size, and Enter gets its attention. The extension remembers the home across reloads and remaps it when the window changes size.
 
+Hover over a pet for the grab cursor. Right-click it, or focus it and press Shift+F10, to switch mascots, say hi, toggle quiet mode, open Settings, or hide the pet. The main pet is the default; playmates and subagent pets are opt-in. Smooth Pets suppresses the original Desk Pets overlay while it owns this window.
+
 Extension Settings includes per-agent selection, reset, hide, pin, quiet mode, and controls for size, roaming radius, and sleep delay. It also accepts up to four legacy 1536 × 2288 PNG/WebP sheets under 2 MiB each. The built-in pair uses the rig, and imported pets play their own sprite frames.
 
 The library contains Codex, Clawd, Moffy, and Dafeiyu from Desk Pets, the 20 primary mascots in the supplied pack, its 21 extra images, and the two original rigged companions. Mascot assets use the same movement scheduler, pose blending, and interruptible state transitions. Animated sheets retain their source clips, while static sprites use procedural motion. See [mascot attribution](MASCOT-SOURCES.txt) for the original asset links and usage notes.

@@ -13,17 +13,23 @@ test("the shipped catalog declares all 45 assets and chooses one pet by default"
   const manifest = require("../plugin.json");
   const source = manifest.entries.web.map((entry) => fs.readFileSync(path.join(root, entry), "utf8")).join("\n");
   const host = { React: {}, register() {}, settings() {} };
-  const { catalog, prefs, resolve } = new Function("host", source +
-    "\nreturn { catalog: MASCOT_CATALOG, prefs: preferencesOf, resolve: resolvePet };")(host);
+  const { catalog, prefs, resolve, menu } = new Function("host", source +
+    "\nreturn { catalog: MASCOT_CATALOG, prefs: preferencesOf, resolve: resolvePet, menu: petMenu };")(host);
   assert.equal(catalog.length, 45);
   assert.deepEqual(catalog.map((pet) => pet.path), manifest.assets);
   assert.equal(new Set(catalog.map((pet) => pet.id)).size, 45);
   for (const file of manifest.assets) assert.ok(fs.statSync(path.join(root, file)).size > 0);
   assert.equal(prefs({ companion: true }).playmateEnabled, false);
   assert.equal(prefs({ playmateEnabled: true }).playmateEnabled, true);
+  assert.equal(prefs({ maxSubs: 3 }).visibleSubagents, 0);
+  assert.equal(prefs({ visibleSubagents: 3 }).visibleSubagents, 3);
   assert.equal(resolve(catalog, {}, "codex").name, "Codex");
   assert.equal(resolve(catalog, {}, "default").name, "Dafeiyu");
   assert.equal(resolve(catalog, { codex: "none" }, "codex"), null);
+  const items = menu(catalog, "desk-clawd", true);
+  assert.deepEqual(items.map((item) => item.id), ["switch", "greet", "quiet", "settings", "hide"]);
+  assert.equal(items[0].children.find((item) => item.id === "pet:desk-clawd").checked, true);
+  assert.equal(items[2].checked, true);
 });
 
 test("legacy sheet dimensions can be rejected before bitmap decoding", () => {
@@ -34,6 +40,26 @@ test("legacy sheet dimensions can be rejected before bitmap decoding", () => {
   png.writeUInt32BE(2288, 20);
   assert.deepEqual(sheetSize(png), [1536, 2288]);
   assert.deepEqual(sheetSize(png.subarray(0, 23)), []);
+});
+
+test("a pet right-click routes the actor and remains separate from the drag handle", () => {
+  const root = path.join(__dirname, "..");
+  const manifest = require("../plugin.json");
+  const source = manifest.entries.web.map((entry) => fs.readFileSync(path.join(root, entry), "utf8")).join("\n");
+  const host = { React: {}, h: (tag, props, ...children) => ({ tag, props, children }), register() {}, settings() {} };
+  const { Actor } = new Function("host", source + "\nreturn {Actor};")(host);
+  const event = { clientX: 14, clientY: 15 };
+  for (const id of ["main", "child:codex"]) {
+    const observed = [];
+    const actor = Actor({ id, extra: id !== "main", openMenu: (...args) => observed.push(args) });
+    const hit = actor.children.find((node) => node?.props?.["data-pet-hit"] === id);
+    assert.ok(hit);
+    hit.props.onContextMenu(event);
+    hit.props.onKeyDown({ ...event, key: "F10", shiftKey: true });
+    assert.equal(observed.length, 2);
+    assert.deepEqual(observed[0], [event, id]);
+    assert.equal(observed[1][1], id);
+  }
 });
 const playback = new Function(
   ["motion.js", "placement.js", "behavior.js"].map((file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8")).join("\n") +

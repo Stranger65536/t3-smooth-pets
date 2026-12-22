@@ -167,6 +167,8 @@ function bindPlacement(element, readHome, saveHome, onLayout) {
   document.addEventListener("pointerdown", (event) => {
     if (drag || !position || event.defaultPrevented || !event.isPrimary || event.button !== 0 ||
         event.target.closest?.(CONTROLS) || view.getComputedStyle(element).visibility !== "visible") return;
+    const hit = event.target.closest?.("[data-pet-hit]");
+    if (hit && !element.contains(hit)) return;
     const x = event.clientX - position.x;
     const y = event.clientY - position.y;
     if (x < BODY.left || x > BODY.right || y < BODY.top || y > BODY.bottom) return;
