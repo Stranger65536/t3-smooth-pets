@@ -148,7 +148,7 @@ function paintWhaleSplash(ctx, age, entry) {
 
 function paintWhale(ctx, art, motion, coat) {
   const { lift, sleep, blink, signal, follow, profile, rear, travel, phase, jump, elapsed, still } = motion;
-  if (jump && !still) {
+  if (jump && !still && !motion.documentOnly) {
     paintWhaleSplash(ctx, elapsed - 177, false);
     paintWhaleSplash(ctx, elapsed - 523, true);
   }
@@ -483,7 +483,8 @@ function creaturePlayer(canvas, pet) {
       ctx.scale(side, 1);
       paint(ctx, art, { lift: y, reach: x, compression: squash + rest * breathing * 0.06, sleep: rest,
         blink: eye, signal, follow: lag, profile: 1 - Math.abs(yaw), rear, step: stride,
-        action, elapsed: age, still, distance: travelDistance, phase: still ? 0 : phase, travel: travel && !still, jump: jump && !still });
+        action, elapsed: age, still, distance: travelDistance, phase: still ? 0 : phase, travel: travel && !still, jump: jump && !still,
+        documentOnly: effect?.kind === "document-only" });
       ctx.restore();
       paintSleepLetters(ctx, time, still, rest, -side);
       if (!still && effect) paintTheatricalAccent(ctx, effect, side);

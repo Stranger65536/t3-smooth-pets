@@ -119,7 +119,8 @@ canvas:is([data-pet-art="extra-codex-null-signal"], [data-pet-art="archive-copil
 }
 
 .smooth-pets-arrival-label,
-[data-pet-receiving] .smooth-pets-arrival-label + .smooth-pets-tag {
+[data-pet-receiving] .smooth-pets-arrival-label + .smooth-pets-tag,
+[data-pet-transfer-active] > .smooth-pets-tag:not(.smooth-pets-arrival-label) {
   display: none;
 }
 
@@ -127,6 +128,16 @@ canvas:is([data-pet-art="extra-codex-null-signal"], [data-pet-art="archive-copil
   display: block;
   white-space: nowrap;
   pointer-events: none;
+}
+
+.smooth-pets-tag[data-pet-badge-above] {
+  bottom: calc(100% + 3px);
+}
+
+.smooth-pets-tag[data-pet-badge-obscured],
+.smooth-pets-ceremony[data-pet-badge-obscured],
+.smooth-pets-overflow[data-pet-badge-obscured] {
+  visibility: hidden;
 }
 
 .smooth-pets-overflow[data-waiting="true"] {
@@ -190,6 +201,7 @@ canvas:is([data-pet-art="extra-codex-null-signal"], [data-pet-art="archive-copil
 }
 
 .smooth-pets-audition-art {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr auto auto 1fr;
   place-items: center;
@@ -216,6 +228,23 @@ canvas:is([data-pet-art="extra-codex-null-signal"], [data-pet-art="archive-copil
   transform-origin: 50% 88%;
 }
 
+:is(.smooth-pets-overlay, .smooth-pets-audition-art) .smooth-pets-document {
+  position: absolute;
+  inset: 0 auto auto 0;
+  grid-column: auto;
+  grid-row: auto;
+  z-index: 1;
+  display: block;
+  width: 44px;
+  height: 44px;
+  transform-origin: center;
+  pointer-events: none;
+}
+
+.smooth-pets-document[hidden] {
+  display: none !important;
+}
+
 @media (max-width: 550px) {
   .smooth-pets-audition-art canvas {
     width: 96px;
@@ -236,7 +265,7 @@ canvas:is([data-pet-art="extra-codex-null-signal"], [data-pet-art="archive-copil
   position: absolute;
 }
 
-.smooth-pets-beats button[aria-pressed="true"] {
+.smooth-pets-beats button[data-preview-selected] {
   background: var(--accent);
   border-color: var(--ring, currentColor);
 }
@@ -356,6 +385,11 @@ canvas:is([data-pet-art="extra-codex-null-signal"], [data-pet-art="archive-copil
 
 .smooth-pets-settings-message {
   padding: 8px 14px;
+}
+
+.smooth-pets-import-message:empty {
+  position: absolute;
+  padding: 0;
 }
 .smooth-pets-ceremony {
   position: absolute;

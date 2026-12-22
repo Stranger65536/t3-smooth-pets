@@ -44,11 +44,6 @@ function eventAccent(pet, pose, elapsed) {
   return landingAccent(pet, pose, elapsed);
 }
 
-function handoffAccent(elapsed) {
-  const age = elapsed - 280;
-  return age >= 0 && age < 240 ? { kind: "success", shared: true, phase: age / 240 } : null;
-}
-
 function paintParticleFan(ctx, x, y, phase, dust = false, spread = 0) {
   if (!(phase > 0 && phase < 1)) return;
   for (let i = 0; i < 8; i++) {
@@ -80,45 +75,12 @@ function paintParticleFan(ctx, x, y, phase, dust = false, spread = 0) {
 
 function paintTheatricalAccent(ctx, effect, face) {
   if (!effect) return;
-  if (effect.kind === "handoff") {
-    paintHandoff(ctx, effect, face);
-    return;
-  }
   ctx.save();
   if (effect.kind === "task-card") {
-    paintParticleFan(ctx, 60 + face * 28, 79, effect.catchPhase);
     ctx.globalAlpha = effect.opacity;
     ctx.translate(60 + face * effect.x, effect.y);
     ctx.rotate(face * effect.turn);
-    ctx.beginPath();
-    ctx.moveTo(-7, -9);
-    ctx.lineTo(4, -9);
-    ctx.lineTo(8, -5);
-    ctx.lineTo(7, 9);
-    ctx.lineTo(-8, 8);
-    ctx.closePath();
-    ctx.fillStyle = "#f8ecce";
-    ctx.strokeStyle = "#56466e";
-    ctx.lineWidth = 1.1;
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(3, -9);
-    ctx.lineTo(3, -4);
-    ctx.lineTo(8, -5);
-    ctx.moveTo(-5, -2);
-    ctx.lineTo(3, -2.5);
-    ctx.moveTo(-5, 2);
-    ctx.lineTo(4, 1.5);
-    ctx.stroke();
-    if (effect.caught) {
-      ctx.beginPath();
-      ctx.moveTo(-10, 0);
-      ctx.lineTo(-14, 2);
-      ctx.moveTo(-10, 5);
-      ctx.lineTo(-13, 8);
-      ctx.stroke();
-    }
+    paintDocument(ctx, { ...documentMotion({ id: "archive-codex", form: "robot" }), bend: effect.catchPhase });
   } else if (effect.kind === "crumb") {
     const x = 60 + face * (31 - 18 * effect.travel);
     ellipse(ctx, x, 88, 4, 1.4, "#30233054");

@@ -269,6 +269,8 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
   };
 }
 
+const DEFAULT_PET_ID = "archive-cursor";
+
 function currentPetId(id) {
   return id === "desk-codex" ? "archive-codex" : id;
 }
@@ -287,5 +289,5 @@ function resolvePet(pets, assignments, key, driver = key, model = "") {
     if (automatic) return automatic;
   }
   if (assignments.default === "none") return null;
-  return pets.find((pet) => pet.id === currentPetId(assignments.default)) ?? pets.find((pet) => pet.id === "desk-dafeiyu") ?? COMPANIONS[0];
+  return pets.find((pet) => pet.id === currentPetId(assignments.default)) ?? pets.find((pet) => pet.id === DEFAULT_PET_ID) ?? COMPANIONS[0];
 }

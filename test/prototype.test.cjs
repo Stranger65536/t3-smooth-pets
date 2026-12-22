@@ -190,7 +190,8 @@ test("the shipped catalog declares all 43 assets and migrates the retired pet to
   assert.equal(prefs({ visibleSubagents: 3 }).visibleSubagents, 3);
   assert.equal(resolve(catalog, {}, "codex").name, "Codey");
   assert.equal(resolve(catalog, { default: "desk-codex" }, "default").name, "Codey");
-  assert.equal(resolve(catalog, {}, "default").name, "Dafeiyu");
+  assert.equal(resolve(catalog, {}, "default").name, "Cursor Calico");
+  assert.equal(resolve(catalog, { default: "desk-dafeiyu" }, "default").name, "Dafeiyu");
   assert.equal(prefs({}).subagentScale, 0.8);
   assert.equal(prefs({ scale: 1.75 }).scale, 1.75);
   assert.equal(prefs({ scale: 8, subagentScale: 0.1 }).scale, 2);
@@ -348,6 +349,7 @@ test("scrolling a keyboard-focused pet into view preserves its preview", () => {
   inspect();
   events.get("pointermove")({ clientX: 190, clientY: 100, target: null });
   events.get("focusin")({ target: row });
+  events.get("pointermove")({ clientX: 190, clientY: 100, target: null });
   events.get("scroll")();
   assert.deepEqual(previews, [null, "archive-qwen"]);
   dispose();
@@ -360,8 +362,9 @@ const playback = new Function(
 test("all 45 handoff profiles compose, land at the assigned seat and fall back in tight space", () => {
   const files = ["motion.js", "placement.js", "choreography.js", "theatrics.js", "handoff.js", "catalog.js", "behavior.js"];
   const source = files.map((file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8")).join("\n");
-  const { pets, profiles, handoffRoute, handoffReceiver, handoffSender, layoutAtScale } = new Function(source +
-    "\nreturn { pets: [...MASCOT_CATALOG, ...COMPANIONS], profiles: HANDOFF_PROFILES, handoffRoute, handoffReceiver, handoffSender, layoutAtScale };")();
+  const { pets, profiles, handoffRoute, handoffReceiver, handoffSender, layoutAtScale, documentMotion, documentFrame,
+    documentPathClear, documentFrameFits, overlayRectFits } = new Function(source +
+    "\nreturn { pets: [...MASCOT_CATALOG, ...COMPANIONS], profiles: HANDOFF_PROFILES, handoffRoute, handoffReceiver, handoffSender, layoutAtScale, documentMotion, documentFrame, documentPathClear, documentFrameFits, overlayRectFits };")();
   const handoffEntry = (sender, receiver, age, parent, parentSize, seat, size, layout) => {
     const { from, reveal, stationary } = handoffRoute(sender, receiver, parent, parentSize, seat, size, layout);
     return { reveal, stage: handoffReceiver(sender, receiver, age, from, seat, reveal, stationary) };
@@ -369,11 +372,19 @@ test("all 45 handoff profiles compose, land at the assigned seat and fall back i
   assert.equal(pets.length, 45);
   assert.deepEqual(Object.keys(profiles).sort(), pets.map((pet) => pet.id).sort());
   assert.equal(new Set(Object.values(profiles).map(JSON.stringify)).size, pets.length);
+  assert.equal(new Set(pets.map((pet) => JSON.stringify(documentMotion(pet)))).size, pets.length);
   const layout = layoutAtScale({ area: { left: 0, right: 900, top: 0, bottom: 500 }, obstacles: [] }, 0.8);
   const parent = { x: 360, y: 150 };
   for (const sender of pets) {
     const [, , , release, , canReveal] = profiles[sender.id];
     assert.ok(handoffSender(sender, release, canReveal).effect);
+    const from = { x: 100, y: 100 }, to = { x: 220, y: 120 };
+    const { flight } = documentMotion(sender);
+    const launch = documentFrame(sender, release, from, to, 1);
+    const catchFrame = documentFrame(sender, release + flight, from, to, 1);
+    assert.deepEqual([launch.x, launch.y, catchFrame.x, catchFrame.y], [100, 100, 220, 120]);
+    assert.equal(documentFrame(sender, release + flight * 0.55, from, to, 1, true), null);
+    assert.equal(documentFrame(sender, release + flight + 260, from, to, 1), null);
     for (const receiver of pets) {
       for (const x of [240, 480]) {
         const seat = { x, y: 168 };
@@ -390,9 +401,17 @@ test("all 45 handoff profiles compose, land at the assigned seat and fall back i
   const tight = { x: 800, y: 10 };
   const fallback = handoffEntry(pets[0], pets[1], 720, parent, 1, tight, 0.8, layout);
   assert.deepEqual([fallback.reveal, fallback.stage.x, fallback.stage.y], [false, tight.x, tight.y]);
-  const receipt = handoffEntry(pets[0], pets[1], profiles[pets[0].id][3] + 220, parent, 1, tight, 0.8, layout);
+  const receipt = handoffEntry(pets[0], pets[1], profiles[pets[0].id][3] + 360, parent, 1, tight, 0.8, layout);
   assert.equal(receipt.stage.receive, true);
-  assert.equal(receipt.stage.effect.prop, "seal");
+  assert.equal(documentPathClear(pets[0], { x: 100, y: 100 }, { x: 220, y: 120 }, 1, layout), true);
+  assert.equal(documentPathClear(pets[0], { x: 100, y: 100 }, { x: 220, y: 120 }, 1, {
+    ...layout, obstacles: [{ left: 155, top: 80, right: 175, bottom: 145 }],
+  }), false);
+  const composer = { ...layout, obstacles: [{ left: 155, top: 80, right: 175, bottom: 145 }] };
+  assert.equal(documentFrameFits({ x: 143, y: 120 }, 1, composer), false);
+  assert.equal(documentFrameFits({ x: 130, y: 120 }, 1, composer), true);
+  assert.equal(overlayRectFits({ left: 145, top: 63, right: 200, bottom: 81 }, composer), false);
+  assert.equal(overlayRectFits({ left: 145, top: 60, right: 200, bottom: 78 }, composer), true);
 });
 
 test("larger pets use scaled bounds and protected-control footprints", () => {

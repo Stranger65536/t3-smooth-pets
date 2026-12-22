@@ -1,6 +1,6 @@
 "use strict";
 
-// Prop, release pose, tint, release frame, reach, opening, receiver gait, rise, rhythm.
+// Stationery motif, release pose, tint, release frame, reach, opening, receiver gait, rise, rhythm.
 const HANDOFF_PROFILES = Object.freeze({
   "archive-codex": ["card", "card-offer", "#9ec5ff", 600, 30, true, "boot", 4, 2],
   "archive-claude": ["tab", "work", "#ef9f78", 270, 30, false, "scuttle", 1, 2],
@@ -51,25 +51,27 @@ const HANDOFF_PROFILES = Object.freeze({
 
 const IMPORT_HANDOFF = ["tab", "present", "#ead7ac", 300, 25, false, "step", 3, 2];
 const HANDOFF_TIME = 1280;
+const DOCUMENT_MOTION_ONLY = Object.freeze({ kind: "document-only" });
 
 function handoffProfile(pet) {
   return HANDOFF_PROFILES[pet?.id] ?? IMPORT_HANDOFF;
 }
 
 function handoffSender(pet, age, reveal) {
-  const [prop, pose, color, release, reach] = handoffProfile(pet);
+  const [motif, pose, , release] = handoffProfile(pet);
   const card = pet.id === "archive-codex" ? taskCardBeat(age) : null;
-  if (card && age < release + 90) return { pose: card.pose, effect: { ...card, kind: "task-card" } };
   const phase = clampUnit((age - (release - 140)) / 540);
   return {
-    pose: age < release - 125 ? "wait" : age < release + 390 ? pose : "idle",
-    effect: phase > 0 && phase < 1 ? { kind: "handoff", prop, color, reach, phase, reveal } : null,
+    pose: card && age < release + 90 ? card.pose :
+      age < release - 125 ? "wait" : age < release + 390 ? pose : "idle",
+    effect: motif === "triad" && reveal && phase > 0 && phase < 1
+      ? { kind: "handoff-opening", prop: motif, phase, reveal } : DOCUMENT_MOTION_ONLY,
   };
 }
 
 function handoffReceiver(sender, receiver, age, from, seat, reveal, stationary = false) {
   const [, , , release] = handoffProfile(sender);
-  const [, , color, , , , gait, rise, rhythm] = handoffProfile(receiver);
+  const [, , , , , , gait, rise, rhythm] = handoffProfile(receiver);
   const progress = clampUnit((age - release) / (gait === "float" || gait === "swim" ? 510 : 430));
   const t = motionEase(progress);
   const arc = Math.sin(Math.PI * progress);
@@ -82,19 +84,13 @@ function handoffReceiver(sender, receiver, age, from, seat, reveal, stationary =
   const landed = progress >= 1;
   const pose = planted || gait === "swim" || gait === "surf" ? "walk" :
     gait === "spring" || gait === "wing" ? "hop" : gait === "lock" ? "present" : "arrive";
-  const impact = (age - release - (gait === "float" || gait === "swim" ? 510 : 430)) / 220;
-  const receive = stationary && progress >= 0.24 && progress < 0.86;
+  const receive = stationary && age >= release + 330 && age < release + 585;
   return {
     x, y, opacity: motionEase(progress * (reveal ? 3.5 : stationary ? 6 : 4)),
     scale: reveal ? 0.64 + 0.36 * motionEase(progress * 1.8) : 1,
     clip: reveal ? Math.round(66 * (1 - motionEase(progress * 2.2))) : 0,
     pose: landed ? null : stationary ? "present" : pose,
     receive,
-    effect: receive
-      ? { kind: "handoff", prop: "seal", color, reach: 0, phase: (progress - 0.24) / 0.62, reveal: false, landing: true }
-      : impact > 0 && impact < 1 && !stationary
-      ? { kind: "handoff", prop: gait === "swim" ? "wake" : planted ? "chip" : "pulse",
-        color, reach: 4, phase: impact, reveal: false, landing: true } : null,
   };
 }
 
@@ -115,82 +111,149 @@ function handoffRoute(sender, receiver, parent, parentSize, seat, size, layout) 
   return { from: reveal ? opening : enterNearby ? nearby : seat, reveal, stationary: !reveal && !enterNearby };
 }
 
-function paintHandoff(ctx, effect, face) {
-  const { phase, prop, reach, color, reveal, landing } = effect;
-  const travel = motionEase(phase);
-  const flow = Math.sin(Math.PI * phase);
-  ctx.save();
-  const originY = { pouch: 76, wake: 87, ribbon: 59, door: 51, triad: 55, stack: 62 }[prop] ?? 65;
-  const arc = prop === "pouch" || prop === "wake" ? 4 : 13;
-  ctx.translate(60 + face * (landing ? 0 : 12 + reach * travel), landing ? 89 : originY - flow * arc);
-  ctx.scale(face, 1);
-  ctx.globalAlpha = Math.min(1, flow * 1.8);
-  ctx.lineWidth = 1.7;
-  ctx.lineCap = "round";
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  if (reveal) {
-    ctx.save();
-    ctx.globalAlpha *= 0.66;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 5 + flow * 10, 8 + flow * 15, 0.18, -Math.PI * 0.8, Math.PI * 0.83);
-    ctx.stroke();
-    ctx.restore();
+function documentAnchor(pet, point, size, face, receiving = false) {
+  const [motif, , , , reach] = handoffProfile(pet);
+  const y = { pouch: 70, wake: 78, ribbon: 55, door: 54, triad: 52, stack: 61 }[motif] ?? 64;
+  const card = pet.id === "archive-codex" && !receiving ? taskCardBeat(handoffProfile(pet)[3]) : null;
+  return {
+    x: point.x + (60 + face * (card?.x ?? (receiving ? 27 : 13 + reach * 0.48))) * size,
+    y: point.y + (card?.y ?? (receiving ? 62 : y)) * size,
+  };
+}
+
+function documentMotion(pet) {
+  const [motif, , accent, release, reach, , gait] = handoffProfile(pet);
+  const water = gait === "swim" || gait === "surf";
+  const precise = pet.form === "robot" || gait === "boot" || gait === "lock";
+  const curve = water ? 6 : precise ? 5 : gait === "spring" || gait === "wing" ? 23 : 13;
+  const turn = water ? 0.34 : precise ? 0.12 : gait === "scuttle" ? 0.48 : 0.7;
+  const stock = water ? "#e8f4f4" : precise ? "#edf1f7" : "#fff0d7";
+  return { motif, accent, release, reach, curve, turn, stock, flight: water ? 410 : precise ? 300 : 350 };
+}
+
+function documentFrame(pet, age, from, to, face, split = false, size = 1) {
+  const theme = documentMotion(pet);
+  const { release, flight, turn, curve } = theme;
+  const catchAt = release + flight;
+  if (age < 0 || age >= catchAt + 260) return null;
+  const t = clampUnit((age - release) / flight);
+  const windup = clampUnit(age / release);
+  const travel = motionEase(t);
+  const arc = Math.sin(Math.PI * t);
+  const catchEase = motionEase((age - catchAt) / 170);
+  const whip = Math.sin(t * Math.PI * 2) * arc;
+  const swish = face * turn * (whip + 0.5 * arc);
+  const hold = Math.sin(windup * Math.PI);
+  const senderX = from.x - face * hold * (theme.reach / 4) * size;
+  const senderY = from.y + hold * 6 * size;
+  const receiverY = to.y + catchEase * 6 * size;
+  if (split && t > 0 && t < 0.72) {
+    if (t >= 0.3) return null;
+    return { ...theme, x: from.x, y: from.y - 3 * t * size, angle: swish, bend: arc,
+      opacity: 1 - motionEase(t / 0.3) };
   }
-  if (prop === "pouch" || prop === "sprout" || prop === "droplet" || prop === "flame" || prop === "bubble") {
-    ctx.beginPath();
-    if (prop === "pouch") {
-      ctx.moveTo(-10, -2);
-      ctx.quadraticCurveTo(0, 14, 10, -2);
-      ctx.quadraticCurveTo(0, -9, -10, -2);
-    } else if (prop === "sprout") {
-      ctx.moveTo(0, 8);
-      ctx.quadraticCurveTo(-1, -4, 9, -9);
-      ctx.quadraticCurveTo(9, 0, 0, 2);
-      ctx.quadraticCurveTo(-8, 1, -10, -6);
-      ctx.quadraticCurveTo(-1, -6, 0, 2);
-    } else if (prop === "flame" || prop === "droplet") {
-      ctx.moveTo(0, -10);
-      ctx.bezierCurveTo(2, -4, 8, 1, 6, 5);
-      ctx.bezierCurveTo(3, 11, -8, 9, -7, 2);
-      if (prop === "flame") ctx.quadraticCurveTo(-2, 3, 0, -10);
-      else ctx.quadraticCurveTo(-5, -2, 0, -10);
-    } else {
-      ctx.ellipse(0, -2, 9, 6, -0.18, 0, Math.PI * 2);
-    }
-    ctx.stroke();
-    if (prop === "bubble") ellipse(ctx, -6, 7, 2, 1.8, color);
-    if (prop === "droplet") ellipse(ctx, 6 + flow * 6, 5 - flow * 5, 1.8, 2.8, color);
-  } else if (["tab", "tile", "card", "seal", "stem", "stack", "scan", "door"].includes(prop)) {
-    ctx.rotate((travel - 0.45) * (prop === "stem" ? 1.8 : 0.8));
-    const width = prop === "stem" || prop === "scan" ? 15 : 10;
-    ctx.strokeRect(-width / 2, -5, width, 10);
-    ctx.fillRect(-width / 2 + 2, -1, width - 4, prop === "stack" ? 4 : 2);
-    if (prop === "stack" || prop === "scan") ctx.strokeRect(-width / 2 + 2, -9, width - 4, 4);
-    if (prop === "seal") ellipse(ctx, 1, 3, 2, 2, color);
-  } else if (["wake", "wave", "ribbon", "veil", "feather", "arch", "line"].includes(prop)) {
-    for (let i = 0; i < (prop === "line" ? 1 : 3); i++) {
-      const dy = i * 4;
-      ctx.beginPath();
-      ctx.moveTo(-14 + i * 3, dy + 3);
-      ctx.bezierCurveTo(-4, dy - 13 * flow, 5, dy + 9 * flow, 13 - i * 2, dy - (prop === "arch" ? 8 : 1));
-      ctx.stroke();
-    }
-  } else {
-    const count = prop === "triad" || prop === "juggle" || prop === "signal" ? 3 : prop === "droplet" ? 5 : 4;
-    for (let i = 0; i < count; i++) {
-      const a = i * Math.PI * 2 / count + travel * (prop === "juggle" ? 2 : 0.9);
-      const radius = 4 + 10 * flow;
-      const x = Math.cos(a) * radius;
-      const y = Math.sin(a) * radius;
-      if (["star", "chip", "triad", "spark", "signal"].includes(prop)) {
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(a);
-        ctx.fillRect(-2.2, -2.2, 4.4, 4.4);
-        ctx.restore();
-      } else ellipse(ctx, x, y, prop === "cloud" ? 4 : 2.4, prop === "flame" ? 5 : 2.5, color, a);
-    }
+  const x = split && t > 0 ? to.x : senderX + (to.x - from.x) * travel;
+  const y = split && t > 0 ? receiverY : senderY + (receiverY - from.y) * travel - curve * arc * size;
+  const show = motionEase(age / 100);
+  const stow = 1 - motionEase((age - catchAt - 120) / 140);
+  return {
+    ...theme, x, y, angle: swish - face * turn * 0.32 * hold + face * 0.14 * catchEase,
+    bend: 0.8 * arc + 0.25 * hold,
+    opacity: show * stow * (split && t > 0 ? motionEase((t - 0.72) / 0.23) : 1),
+  };
+}
+
+function documentPathClear(pet, from, to, size, layout) {
+  const { curve } = documentMotion(pet);
+  const body = { left: -20 * size, top: -20 * size, right: 20 * size, bottom: 20 * size };
+  const { left, right, top, bottom } = layout.area;
+  const documentLayout = { ...layout, bounds: { left: left - body.left, right: right - body.right,
+    top: top - body.top, bottom: bottom - body.bottom }, body };
+  return clearSegment(from, to, documentLayout) &&
+    clearSegment({ ...from, y: from.y - curve * size }, { ...to, y: to.y - curve * size }, documentLayout);
+}
+
+function overlayRectFits(rect, layout) {
+  if (!layout) return false;
+  const { left, top, right, bottom } = layout.area;
+  return rect.left >= left && rect.top >= top && rect.right <= right && rect.bottom <= bottom &&
+    !layout.obstacles.some((control) => rect.left < control.right && rect.right > control.left &&
+      rect.top < control.bottom && rect.bottom > control.top);
+}
+
+function documentFrameFits(frame, size, layout) {
+  const extent = 20 * size;
+  return overlayRectFits({ left: frame.x - extent, right: frame.x + extent,
+    top: frame.y - extent, bottom: frame.y + extent }, layout);
+}
+
+function paintDocument(ctx, frame) {
+  const { bend, stock, accent, motif } = frame;
+  const w = 11.5 - bend * 2.1;
+  const curl = bend * 3.5;
+  ctx.fillStyle = stock;
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = "#343747";
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.moveTo(-w, -14);
+  ctx.quadraticCurveTo(-1, -15 - curl, w - 6, -13 - curl);
+  ctx.lineTo(w, -7 - curl);
+  ctx.quadraticCurveTo(w - curl, 2, w, 14);
+  ctx.quadraticCurveTo(-2, 13 + curl, -w, 14);
+  ctx.quadraticCurveTo(-w + curl, 0, -w, -14);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.moveTo(w - 6, -13 - curl);
+  ctx.lineTo(w - 6, -7 - curl);
+  ctx.lineTo(w, -7 - curl);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillRect(-w + 3, -10, ["tab", "tile", "scan", "triad"].includes(motif) ? 8 : 5, 2.7);
+
+  ctx.strokeStyle = "#4c5466";
+  ctx.lineWidth = 1.15;
+  ctx.beginPath();
+  const stride = ["wake", "wave", "ribbon", "veil"].includes(motif) ? 1.5 : 0;
+  for (let i = 0; i < 3; i++) {
+    const y = -4 + 4 * i;
+    ctx.moveTo(-w + 3.5, y);
+    ctx.quadraticCurveTo(0, y - curl - stride, w - (i === 2 ? 7 : 3), y - curl);
   }
-  ctx.restore();
+  ctx.stroke();
+  if (["star", "triad", "flame", "droplet", "pouch", "seal", "juggle"].includes(motif)) {
+    ctx.fillRect(w - 6.4, 8.8, 4, 2.7);
+  } else if (["tile", "door", "scan", "stack", "signal"].includes(motif)) {
+    ctx.fillRect(-w + 3, 8.8, 2, 2);
+    ctx.fillRect(-w + 6, 8.8, 2, 2);
+  } else if (["wake", "wave", "ribbon", "veil", "feather", "arch"].includes(motif)) {
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-w + 3, 10);
+    ctx.quadraticCurveTo(0, 7, w - 3, 9);
+    ctx.stroke();
+  }
+}
+
+function drawHandoffDocument(canvas, frame, size = 1) {
+  if (!frame || frame.opacity <= 0) {
+    canvas.hidden = true;
+    return;
+  }
+  canvas.hidden = false;
+  const ctx = canvas.getContext("2d");
+  const mid = canvas.width / 2;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.translate(mid, mid);
+  ctx.scale(mid / 22, mid / 22);
+  ctx.rotate(frame.angle);
+  paintDocument(ctx, frame);
+  canvas.style.opacity = String(frame.opacity);
+  canvas.style.transform = `translate3d(${frame.x}px,${frame.y}px,0) translate(-50%,-50%) scale(${size})`;
 }
