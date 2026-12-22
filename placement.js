@@ -3,13 +3,15 @@
 const DEFAULT_HOME = Object.freeze({ x: 0.87, y: 0.94 });
 const clampHome = (value) => Math.min(1, Math.max(0, value));
 const BODY = { left: 24, top: 12, right: 99, bottom: 88 };
+const PET_GROUND = 90;
+const COMPOSER = "[data-chat-composer-main-surface], [data-chat-composer-surface]";
 const DRAG_THRESHOLD = 5;
 const MODALS = '[role="dialog"][aria-modal="true"], [role="alertdialog"], dialog:modal';
 const SETTINGS_SURFACE = '[role="dialog"][data-app-modal]:has([data-settings-page-scroll])';
 const CONTROLS = [
   "button", 'a[href]', "input", "select", "textarea", "summary", "[contenteditable]:not([contenteditable=false])",
   '[role="button"]', '[role="menu"]', '[role="listbox"]', '[role="combobox"]', '[role="tab"]',
-  '[data-slot="sidebar-trigger"]', MODALS,
+  '[data-slot="sidebar-trigger"]', COMPOSER, MODALS,
 ].join(",");
 
 function homePoint(home, bounds) {
@@ -17,6 +19,23 @@ function homePoint(home, bounds) {
     x: bounds.left + clampHome(Number.isFinite(home?.x) ? home.x : DEFAULT_HOME.x) * (bounds.right - bounds.left),
     y: bounds.top + clampHome(Number.isFinite(home?.y) ? home.y : DEFAULT_HOME.y) * (bounds.bottom - bounds.top),
   };
+}
+
+function composerPerch(home, layout) {
+  if (!layout.composer || home?.x !== DEFAULT_HOME.x || home?.y !== DEFAULT_HOME.y) return null;
+  const scale = layout.body.bottom / BODY.bottom;
+  const { left, right, top } = layout.composer;
+  const minimum = Math.max(layout.bounds.left, left);
+  const maximum = Math.min(layout.bounds.right, right - PET_WIDTH * scale);
+  const y = top - PET_GROUND * scale;
+  return minimum <= maximum && y >= layout.bounds.top && y <= layout.bounds.bottom
+    ? { left: minimum, right: maximum, y } : null;
+}
+
+function restingHome(home, layout) {
+  const perch = composerPerch(home, layout);
+  if (!perch) return homePoint(home, layout.bounds);
+  return { x: perch.left + (perch.right - perch.left) * home.x, y: perch.y };
 }
 
 function normalizedHome(point, bounds, previous) {
@@ -121,6 +140,8 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
     const obstacles = [];
     const visibleControls = new Set();
     let modal = false;
+    let composer = null;
+    let mainComposer = false;
     for (const node of document.querySelectorAll(CONTROLS)) {
       if (element.contains(node) || (menuOpen?.() && node.closest('[role="menu"]')) || node.matches(SETTINGS_SURFACE)) continue;
       const rect = node.getBoundingClientRect();
@@ -128,13 +149,20 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
       const style = view.getComputedStyle(node);
       if (style.visibility !== "visible" || style.pointerEvents === "none") continue;
       if (node.matches(MODALS)) modal = true;
+      if (node.matches(COMPOSER) && !node.closest(SETTINGS_SURFACE)) {
+        const main = node.hasAttribute("data-chat-composer-main-surface");
+        if (!mainComposer) {
+          composer = rect;
+          mainComposer = main;
+        }
+      }
       obstacles.push(rect);
       visibleControls.add(node);
     }
     for (const node of protectedNodes) if (!visibleControls.has(node)) controlSizes.unobserve(node);
     for (const node of visibleControls) if (!protectedNodes.has(node)) controlSizes.observe(node);
     protectedNodes = visibleControls;
-    return layoutAtScale({ area: { left, top, right, bottom }, obstacles, modal }, readScale());
+    return layoutAtScale({ area: { left, top, right, bottom }, obstacles, modal, composer }, readScale());
   }
 
   function paint(point) {
@@ -145,12 +173,20 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
 
   function refresh(keepPosition = false) {
     if (hidden?.()) return;
+    const previous = layout;
     layout = measure();
     generation++;
     if (drag?.active) finish(false, layout);
     else {
       drag = null;
-      const target = keepPosition === true && position ? position : homePoint(readHome(), layout.bounds);
+      const savedHome = readHome();
+      let target = restingHome(savedHome, layout);
+      const perch = composerPerch(savedHome, layout);
+      const oldPerch = previous && composerPerch(savedHome, previous);
+      if (keepPosition === true && position) {
+        if (perch && oldPerch) target = { x: Math.min(perch.right, Math.max(perch.left, position.x)), y: perch.y };
+        else if (!perch && !oldPerch) target = position;
+      }
       paint(layout.unavailable ? null : safePoint(target, layout.bounds, layout.obstacles, layout.body));
     }
     onLayout?.();
@@ -172,7 +208,7 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
     layout = nextLayout;
     generation++;
     delete element.dataset.dragging;
-    if (element.hasPointerCapture(previous.id)) element.releasePointerCapture(previous.id);
+    if (previous.hit.hasPointerCapture(previous.id)) previous.hit.releasePointerCapture(previous.id);
     const point = commit && !layout.unavailable && safePoint(previous.desired, layout.bounds, layout.obstacles, layout.body);
     if (point) {
       paint(point);
@@ -193,7 +229,7 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
     const layout = measure();
     const { body } = layout;
     if (layout.unavailable || x < body.left || x > body.right || y < body.top || y > body.bottom) return;
-    drag = { id: event.pointerId, x, y, layout, origin: position, desired: position, active: false };
+    drag = { id: event.pointerId, hit, x, y, layout, origin: position, desired: position, active: false };
   }, { ...options, capture: true });
 
   function track(event) {
@@ -201,7 +237,9 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
     if (!drag.active) {
       if (Math.hypot(desired.x - drag.origin.x, desired.y - drag.origin.y) < DRAG_THRESHOLD) return;
       try {
-        element.setPointerCapture(event.pointerId);
+        // Touch already captures the hit target implicitly. Moving capture up
+        // to the overlay would emit a lost capture on the child mid-gesture.
+        drag.hit.setPointerCapture(event.pointerId);
       } catch {
         drag = null;
         return;
@@ -225,7 +263,7 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
 
   document.addEventListener("pointermove", (event) => {
     if (drag?.id !== event.pointerId) return;
-    if (event.buttons & 1) track(event);
+    if (event.pointerType === "touch" || (event.buttons & 1)) track(event);
     else finish(false);
   }, { ...options, capture: true });
   document.addEventListener("pointerup", (event) => {
@@ -237,9 +275,12 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
     event.preventDefault();
     event.stopPropagation();
   }, { ...options, capture: true });
-  for (const type of ["pointercancel", "lostpointercapture"]) {
-    document.addEventListener(type, (event) => { if (drag?.id === event.pointerId) finish(false); }, { ...options, capture: true });
-  }
+  document.addEventListener("pointercancel", (event) => {
+    if (drag?.id === event.pointerId) finish(false);
+  }, { ...options, capture: true });
+  document.addEventListener("lostpointercapture", (event) => {
+    if (drag?.id === event.pointerId && event.target === drag.hit) finish(false);
+  }, { ...options, capture: true });
   document.addEventListener("keydown", (event) => {
     if (drag && event.key === "Escape") {
       event.preventDefault();
@@ -292,7 +333,7 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
       const previous = drag;
       drag = null;
       delete element.dataset.dragging;
-      if (previous && element.hasPointerCapture(previous.id)) element.releasePointerCapture(previous.id);
+      if (previous?.hit.hasPointerCapture(previous.id)) previous.hit.releasePointerCapture(previous.id);
     },
     get layout() { return layout; },
     get position() { return position; },
@@ -304,11 +345,11 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
       observer.disconnect();
       controlSizes.disconnect();
       view.cancelAnimationFrame(scheduled);
-      if (drag && element.hasPointerCapture(drag.id)) element.releasePointerCapture(drag.id);
+      if (drag?.hit.hasPointerCapture(drag.id)) drag.hit.releasePointerCapture(drag.id);
     },
   };
 }
 
 if (typeof module === "object" && module.exports) {
-  module.exports = { homePoint, normalizedHome, safePoint, clearSegment };
+  module.exports = { homePoint, restingHome, layoutAtScale, normalizedHome, safePoint, clearSegment };
 }

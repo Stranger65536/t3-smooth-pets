@@ -97,7 +97,7 @@ function createBehavior(placement) {
     if (homeGeneration !== placement.generation || homeValue !== options.home) {
       homeGeneration = placement.generation;
       homeValue = options.home;
-      home = layout && !layout.unavailable && safePoint(homePoint(options.home, layout.bounds), layout.bounds, layout.obstacles, layout.body);
+      home = layout && !layout.unavailable && safePoint(restingHome(options.home, layout), layout.bounds, layout.obstacles, layout.body);
     }
     const suspended = held || still || options.quiet || !home || !position || menuOpen;
     const changedActor = identity !== actorIdentity || mascot !== actorMascot;
@@ -214,7 +214,9 @@ function createBehavior(placement) {
       const occupied = seats.map(({ x, y, body = BODY }) => ({
         left: x + body.left, right: x + body.right, top: y + body.top, bottom: y + body.bottom,
       }));
-      const target = roamTarget(home, position, { ...layout, obstacles: [...layout.obstacles, ...occupied] }, options.radius, direction);
+      const perch = composerPerch(options.home, layout);
+      const bounds = perch ? { ...layout.bounds, left: perch.left, right: perch.right } : layout.bounds;
+      const target = roamTarget(home, position, { ...layout, bounds, obstacles: [...layout.obstacles, ...occupied] }, options.radius, direction);
       if (target) {
         walk = walkBetween(position, target, time);
         face = Math.sign(target.x - position.x) || face;

@@ -33,18 +33,48 @@ function ellipse(context, x, y, rx, ry, fill, rotation = 0) {
   context.fill();
 }
 
-function sleepTransform(context, pose, side = 1, wide = false, physics) {
+function sleepProjection(pose, side = 1, wide = false, physics) {
   const settle = pose.recline ?? 0;
-  if (settle <= 0) return;
+  const squash = physics?.[4] ?? (wide ? 0.49 : 0.42);
+  return { x: 1 + 0.035 * settle, y: 1 - (squash - pose.stretch * 0.12) * settle,
+    angle: -side * (physics?.[3] ?? (wide ? 0.38 : 1.38)) * settle, centerY: 50 + 17 * settle };
+}
+
+function sleepTransform(context, pose, side = 1, wide = false, physics) {
+  if (!pose.recline) return;
+  const rest = sleepProjection(pose, side, wide, physics);
   // Compress in screen space after rolling, so the silhouette settles against
   // its shadow instead of rotating around the edge of the canvas.
-  context.translate(60, 50 + 17 * settle);
-  const squash = physics?.[4] ?? (wide ? 0.49 : 0.42);
-  context.scale(1 + 0.035 * settle, 1 - (squash - pose.stretch * 0.12) * settle);
+  context.translate(60, rest.centerY);
+  context.scale(rest.x, rest.y);
   // A wide shell is already horizontal. Tip it onto a flank without standing
   // the pet on one claw.
-  context.rotate(-side * (physics?.[3] ?? (wide ? 0.38 : 1.38)) * settle);
+  context.rotate(rest.angle);
   context.translate(-60, -50);
+}
+
+function keepInFrame(min, max, limit) {
+  if (min < 2) return 2 - min;
+  if (max > limit - 2) return limit - 2 - max;
+  return 0;
+}
+
+function petFraming(parts, pose, physics) {
+  const rest = sleepProjection(pose, 1, false, physics);
+  const s = Math.sin(rest.angle), c = Math.cos(rest.angle);
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+  for (const [x, y, rx, ry, , rotation = 0] of parts) {
+    const projectedX = 60 + rest.x * (c * (x - 60) - s * (y - 50));
+    const projectedY = rest.centerY + rest.y * (s * (x - 60) + c * (y - 50));
+    const sin = Math.sin(rest.angle + rotation), cos = Math.cos(rest.angle + rotation);
+    const extentX = rest.x * Math.hypot(rx * cos, ry * sin);
+    const extentY = rest.y * Math.hypot(rx * sin, ry * cos);
+    left = Math.min(left, projectedX - extentX);
+    right = Math.max(right, projectedX + extentX);
+    top = Math.min(top, projectedY - extentY);
+    bottom = Math.max(bottom, projectedY + extentY);
+  }
+  return { x: keepInFrame(left, right, PET_WIDTH), y: keepInFrame(top, bottom, PET_HEIGHT) };
 }
 
 function sleepLetters(time, still, settle) {
@@ -92,35 +122,38 @@ function paintPet(context, pose, color, physics) {
   const coat = color === "blue" ? "#6498b9" : "#e78c55";
   const light = color === "blue" ? "#e3f2f3" : "#ffe4bc";
 
+  const tailAngle = -0.49 + tail;
+  const tc = Math.cos(tailAngle), ts = Math.sin(tailAngle);
+  // Keep the stance feet grounded during ordinary bobbing. Once the body
+  // leaves the floor, lift both feet with it through the arc.
+  const flightFeet = Math.min(0, lift + 4);
+  const parts = [
+    [38 - 9 * tc, bodyY + 4 - 9 * ts, 19, 8, dark, tailAngle],
+    [38 - 16 * tc + ts, bodyY + 4 - 16 * ts - tc, 8, 6, light, tailAngle],
+    [49 - stride * 8, 83 + flightFeet + Math.min(0, stride * 7), 10, 5, dark],
+    [70 + stride * 8, 83 + flightFeet - Math.max(0, stride * 7), 10, 5, dark],
+    [59 + lean / 2, bodyY, 22 + stretch * 7, 17 - stretch * 6, coat],
+    [67 + lean / 2, bodyY + 4, 13 + stretch * 4, 10 - stretch * 4, light],
+  ];
+  for (const side of [-1, 1]) {
+    const angle = side * (0.36 + ears + stretch * 0.8);
+    const s = Math.sin(angle), c = Math.cos(angle), x = headX + side * 13;
+    parts.push([x + 10 * s, headY - 12 - 10 * c, 7, 15, coat, angle],
+      [x + 12 * s, headY - 12 - 12 * c, 3.4, 10, dark, angle]);
+  }
+  parts.push([headX, headY, 21, 17, coat],
+    [headX + 6, headY + 7, 14, 9, light],
+    [headX - 4, headY - 1, 2, 2.7 - eyes * 2.15, dark],
+    [headX + 10, headY - 1, 2, 2.7 - eyes * 2.15, dark],
+    [headX + 5, headY + 4, 2.6, 1.7, dark],
+    [75 + lean * 0.5 + paw * 14, bodyY + 5 - paw * 28, 7, 5, dark, -paw * 0.8]);
+
+  const frame = petFraming(parts, pose, physics);
   ellipse(context, 60, 89, 32 + lift * 0.35, 4, "#22283c35");
   context.save();
+  context.translate(frame.x, frame.y);
   sleepTransform(context, pose, 1, false, physics);
-  context.save();
-  context.translate(38, bodyY + 4);
-  context.rotate(-0.49 + tail);
-  ellipse(context, -9, 0, 19, 8, dark);
-  ellipse(context, -16, -1, 8, 6, light);
-  context.restore();
-
-  ellipse(context, 49 - stride * 8, 83 + Math.min(0, stride * 7), 10, 5, dark);
-  ellipse(context, 70 + stride * 8, 83 - Math.max(0, stride * 7), 10, 5, dark);
-  ellipse(context, 59 + lean / 2, bodyY, 22 + stretch * 7, 17 - stretch * 6, coat);
-  ellipse(context, 67 + lean / 2, bodyY + 4, 13 + stretch * 4, 10 - stretch * 4, light);
-
-  for (const side of [-1, 1]) {
-    context.save();
-    context.translate(headX + side * 13, headY - 12);
-    context.rotate(side * (0.36 + ears + stretch * 0.8));
-    ellipse(context, 0, -10, 7, 15, coat);
-    ellipse(context, 0, -12, 3.4, 10, dark);
-    context.restore();
-  }
-  ellipse(context, headX, headY, 21, 17, coat);
-  ellipse(context, headX + 6, headY + 7, 14, 9, light);
-  ellipse(context, headX - 4, headY - 1, 2, 2.7 - eyes * 2.15, dark);
-  ellipse(context, headX + 10, headY - 1, 2, 2.7 - eyes * 2.15, dark);
-  ellipse(context, headX + 5, headY + 4, 2.6, 1.7, dark);
-  ellipse(context, 75 + lean * 0.5 + paw * 14, bodyY + 5 - paw * 28, 7, 5, dark, -paw * 0.8);
+  for (const part of parts) ellipse(context, ...part);
   context.restore();
 }
 

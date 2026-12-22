@@ -128,14 +128,18 @@ function anatomyPlayer(canvas, pet, fallback, onReady, fixtureImage) {
       ctx.clearRect(0, 0, PET_WIDTH, PET_HEIGHT);
       ellipse(ctx, 60, 90, 17 + curl * 4 + lift * 0.18, 2.5, "#14152b35");
       ctx.save();
-      ctx.translate(60, 87 + lift + (design.hover ? -5 + 5 * curl : 0));
+      const baseline = 87 + lift + (design.hover ? -5 + 5 * curl : 0);
+      ctx.translate(60, baseline);
       ctx.scale(design.readable ? 1 : facing < 0 ? -1 : 1, 1);
       if (design.recline) {
         ctx.translate(0, -20 * curl);
         ctx.rotate(-design.recline * curl);
         ctx.translate(0, 34 * curl);
       }
-      ctx.scale(0.82 + curl * 0.055, 0.82 - curl * 0.21);
+      const nominalHeight = 0.82 - curl * 0.21;
+      // Leave space above a lifted sprite for rotated antennae and ears.
+      const verticalScale = Math.min(nominalHeight, (baseline - 4) / 96);
+      ctx.scale(0.82 + curl * 0.055, verticalScale);
       ctx.translate(-48, -96 + (design.recline ? 0 : curl * 5));
       const drawImage = () => ctx.drawImage(image, 0, 0, 96, 96, 0, 0, 96, 96);
       if (design.treads) {

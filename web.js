@@ -41,6 +41,23 @@ function actionForChat(chat) {
   return "idle";
 }
 
+const PET_STATUS_LABELS = { work: "Working", wait: "Waiting", error: "Agent error", present: "Starting" };
+
+function updatePetStatus(node, previous, scope, action, cue) {
+  const sameScope = previous?.scope === scope;
+  const cueId = cue && (cue.key ?? `${cue.kind}:${cue.at}`);
+  const newCue = cueId && (!sameScope || cueId !== previous.cueId);
+  const canAnnounceCue = newCue && action !== "wait" && action !== "error";
+  if (canAnnounceCue) {
+    const text = cue.group > 1 ? "Subagent activity" : CEREMONIES[cue.kind].label;
+    // Replace the text node so distinct events that share a label still speak.
+    node.replaceChildren(text);
+  } else if (!sameScope || action !== previous.action) {
+    node.textContent = PET_STATUS_LABELS[action] ?? "";
+  }
+  return { scope, action, cueId: cueId || (sameScope ? previous.cueId : null) };
+}
+
 function castScope(chat) {
   const key = chat?.threadKey?.threadId ?? chat?.threadKey;
   return key ? `${chat?.threadKey?.environmentId ?? chat?.environmentId ?? ""}:${key}` : "";
@@ -99,7 +116,7 @@ function seatsNear(home, layout, actors, options) {
       top: y + body.top - 9, bottom: y + body.bottom + 9,
     }))];
     const centerX = PET_WIDTH * (options.scale - scale) / 2;
-    const feetY = BODY.bottom * (options.scale - scale);
+    const feetY = PET_GROUND * (options.scale - scale);
     let placed;
     for (const [x, y] of offsets) {
       const goal = {
@@ -235,6 +252,8 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
   const input = useRef(null);
   const greeting = useRef(null);
   const menu = useRef(null);
+  const statusRegion = useRef(null);
+  const announcedStatus = useRef(null);
   const [temporary, setTemporary] = useState(null);
   const [saveError, setSaveError] = useState(false);
   const mainScale = useRef(scale);
@@ -298,7 +317,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       const layout = placement.layout;
       if (cachedGeneration !== placement.generation) {
         cachedGeneration = placement.generation;
-        const anchor = layout && safePoint(homePoint(current.home, layout.bounds), layout.bounds, layout.obstacles, layout.body);
+        const anchor = layout && safePoint(restingHome(current.home, layout), layout.bounds, layout.obstacles, layout.body);
         seats = current.actors.length ? seatsNear(anchor, layout, current.actors, current.options) : [];
       }
       const buddySeat = current.actors[0]?.id === "companion" ? seats[0] : null;
@@ -462,11 +481,14 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
   useLayoutEffect(() => {
     const preview = temporary && pets.find((item) => item.id === temporary.petId);
     const previewActor = preview ? temporary.actorId : null;
+    const identity = castScope(chat);
     input.current = {
       pet: previewActor === "main" ? preview : pet,
       actors: previewActor && previewActor !== "main" ? actors.map((actor) => actor.id === previewActor ? { ...actor, pet: preview } : actor) : actors,
       home, options, action, scale, overflow, previewActor, cues,
       identity: `${chat?.environmentId ?? ""}:${chat?.threadKey?.threadId ?? chat?.threadKey ?? ""}` };
+    const cue = options.quiet ? null : parentCue(cues, performance.now());
+    announcedStatus.current = updatePetStatus(statusRegion.current, announcedStatus.current, identity, action, cue);
     scene.current.clock.setStill(options.quiet && !greeting.current && !temporary);
     scene.current.clock.redraw();
   });
@@ -529,7 +551,8 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       } },
       h(Actor, { id: "main", openMenu, greet, scale }),
       h("span", { "data-pet-ceremony": "", className: "smooth-pets-ceremony", hidden: true }),
-      action !== "idle" && h("span", { className: "smooth-pets-tag" }, { work: "Working", wait: "Waiting", error: "Error", present: "Starting" }[action]),
+      h("span", { ref: statusRegion, role: "status", "aria-live": "polite", "aria-atomic": true, className: "smooth-pets-sr-only" }),
+      action !== "idle" && h("span", { className: "smooth-pets-tag" }, action === "error" ? "Error" : PET_STATUS_LABELS[action]),
       saveError && h("span", { role: "status", className: "smooth-pets-save-error" }, "Pet home couldn’t be saved."),
     ),
     h("div", { ref: layers, className: "smooth-pets-layer" },

@@ -146,21 +146,27 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
     const cell = index % frame.count;
     const w = frame.w;
     const height = frame.h;
-    // Tall archive cels have little headroom. A brief in-depth retreat at the
-    // apex preserves the full silhouette within the fixed overlay footprint.
-    const headroom = legacy ? 84 : Math.min(84, 85 + Math.min(0, pose.lift) * 1.1);
-    const factor = Math.min(82 / w, headroom / height);
+    const baseline = 89 + pose.lift + pose.stretch * 1.8;
+    const bank = (pose.tail + pose.stride * 0.13 + pose.paw * 0.14) * profile.bank;
+    const side = mirror && heading < 0 ? -1 : 1;
+    const perspective = 1 - (1 - Math.abs(heading)) * 0.27 * profile.depth;
+    const squash = form === "emblem" ? 0.12 : 0.31;
+    const scaleX = side * perspective * (1 + pose.stretch * 0.14);
+    const scaleY = 1 - pose.stretch * squash;
+    const shear = (1 - Math.abs(heading)) * (heading < 0 ? -1 : 1) * profile.depth * 0.065;
+    // Project the cel's upper corners through the same bank, squash, and
+    // shear as the paint pass. Keep the baseline fixed while it is in flight.
+    const bankX = Math.sin(bank) * scaleX;
+    const bankY = bankX * shear + Math.cos(bank) * scaleY;
+    const extent = Math.abs(bankX) * w / 2 + Math.max(0, bankY) * height;
+    const factor = Math.min(82 / w, 84 / height, (baseline - 2) / extent);
     celContext.setTransform(drawScale, 0, 0, drawScale, 0, 0);
     celContext.clearRect(0, 0, PET_WIDTH, PET_HEIGHT);
     celContext.save();
     celContext.imageSmoothingEnabled = !legacy || Boolean(directional);
-    celContext.translate(60 + pose.lean * 0.7, 89 + pose.lift + pose.stretch * 1.8);
-    celContext.rotate((pose.tail + pose.stride * 0.13 + pose.paw * 0.14) * profile.bank);
-    const side = mirror && heading < 0 ? -1 : 1;
-    const perspective = 1 - (1 - Math.abs(heading)) * 0.27 * profile.depth;
-    const squash = form === "emblem" ? 0.12 : 0.31;
-    celContext.scale(side * perspective * (1 + pose.stretch * 0.14), 1 - pose.stretch * squash);
-    const shear = (1 - Math.abs(heading)) * (heading < 0 ? -1 : 1) * profile.depth * 0.065;
+    celContext.translate(60 + pose.lean * 0.7, baseline);
+    celContext.rotate(bank);
+    celContext.scale(scaleX, scaleY);
     celContext.transform(1, 0, shear, 1, 0, 0);
     const [row, column] = frame.angles?.[cell] ?? [frame.row + Math.floor(cell / frame.columns), cell % frame.columns];
     const sx = column * w;
