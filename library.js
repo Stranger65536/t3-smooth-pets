@@ -203,8 +203,13 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       ctx.shadowColor = "#eef3ff95";
       ctx.shadowBlur = 5;
     }
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(cel, 0, 0);
+    if (pose.recline > 0) {
+      sleepTransform(ctx, pose, heading < 0 ? -1 : 1, form === "crab");
+      ctx.drawImage(cel, 0, 0, PET_WIDTH, PET_HEIGHT);
+    } else {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(cel, 0, 0);
+    }
     ctx.restore();
   }
 
@@ -246,7 +251,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       target.lift += accent.lift;
       target.lean += accent.lean;
       target.stretch += accent.stretch;
-      const mix = still ? 1 : easeOut(elapsed / profile.settle);
+      const mix = still ? 1 : easeOut(elapsed / (action === "sleep" || from.recline ? 540 : profile.settle));
       visible = Object.fromEntries(poseKeys.map((key) => [key, from[key] + (target[key] - from[key]) * mix]));
       const frame = frames(time, still, traveling ? distance : undefined);
       const feet = traveling && !legacy && !still && profile.foot >= 0.4 && Math.abs(heading) > 0.9
@@ -260,6 +265,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
       ctx.globalAlpha = 1;
       if (expression && accent.amount >= 0.56) paintFrame({ ...frame, angles: [expression] }, 0, visible, accent, feet);
       else paintFrame(frame, index, visible, accent, feet);
+      paintSleepLetters(ctx, time, still, visible.recline, heading < 0 ? -1 : 1);
       if (!still && effect) paintTheatricalAccent(ctx, effect, heading < 0 ? -1 : 1);
       painted = true;
     },

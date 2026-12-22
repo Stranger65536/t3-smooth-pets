@@ -334,6 +334,21 @@ test("Codex’s task card moves through ready, catch, offer and expiry", () => {
   assert.equal(playback.taskCardBeat(1380), null);
 });
 
+test("sleep rolls onto the side and animates four Zs, with a single still alternative", () => {
+  const source = fs.readFileSync(path.join(__dirname, "..", "motion.js"), "utf8");
+  const { rigPose, sleepLetters, sleepTransform } = new Function(source + "\nreturn { rigPose, sleepLetters, sleepTransform };")();
+  assert.equal(rigPose("sleep", 0).recline, 1);
+  assert.equal(rigPose("work", 0).recline, 0);
+  assert.notEqual(rigPose("sleep", 0).stretch, rigPose("sleep", 400).stretch);
+  assert.equal(sleepLetters(0, false, 0).length, 0);
+  assert.equal(sleepLetters(427, false, 1).length, 4);
+  assert.notDeepEqual(sleepLetters(427, false, 1), sleepLetters(920, false, 1));
+  assert.deepEqual(sleepLetters(0, true, 1), sleepLetters(500, true, 1));
+  const turns = [];
+  sleepTransform({ translate() {}, scale() {}, rotate: (angle) => turns.push(angle) }, rigPose("sleep", 0));
+  assert.ok(Math.abs(turns[0]) > Math.PI / 3);
+});
+
 test("Clawd skips the crumb hunt in quiet mode or beside an obstructed approach", () => {
   for (const quiet of [false, true]) {
     const { placement, input, tick } = behaviorFixture();

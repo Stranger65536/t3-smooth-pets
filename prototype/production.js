@@ -11,6 +11,7 @@ const interruption = [[0, "walk"], [370, "turn"], [500, "work"],
   [605, "wait"], [780, "walk"], [1200, "arrive"], [1440, "recover"], [1990, "idle"]];
 const sustained = [[0, "idle"], [150000, "work"], [300000, "wait"], [450000, "sleep"]];
 const theatre = [[0, "idle"], [480, "theatrical acting"], [2680, "work"]];
+const rest = [[0, "idle"], [550, "sleep"], [3700, "idle"]];
 let cues = sequence;
 let zero = 0;
 let clock;
@@ -64,13 +65,14 @@ function durationOf(cues) {
 function draw(now, still) {
   const time = Math.max(0, now - zero) % durationOf(cues);
   const [start, action] = cues.findLast(([at]) => at <= time);
-  const face = cues !== sustained && time >= (cues === sequence ? 1750 : 370) ? -1 : 1;
+  const movingReplay = cues === sequence || cues === interruption;
+  const face = movingReplay && time >= (cues === sequence ? 1750 : 370) ? -1 : 1;
   const startWalk = cues === sequence ? 950 : 0;
   const turnAt = cues === sequence ? 1750 : 370;
   const resumeAt = cues === sequence ? 2050 : 780;
   const outward = Math.max(0, Math.min(turnAt - startWalk, time - startWalk)) * 0.082;
   const inward = Math.min(outward, Math.max(0, time - resumeAt) * 0.085);
-  const travel = cues === sustained ? 0 : outward - inward;
+  const travel = movingReplay ? outward - inward : 0;
   if (output.value !== action) output.value = action;
   for (const lane of lanes) {
     if (cues === theatre) {
@@ -100,6 +102,7 @@ function replay(next) {
 document.querySelector("#replay").addEventListener("click", () => replay(sequence));
 document.querySelector("#interruption").addEventListener("click", () => replay(interruption));
 document.querySelector("#theatre").addEventListener("click", () => replay(theatre));
+document.querySelector("#sleep").addEventListener("click", () => replay(rest));
 document.querySelector("#sustained").addEventListener("click", () => replay(sustained));
 document.querySelector("#next-pose").addEventListener("click", () => {
   const elapsed = (clock.time - zero) % durationOf(cues);

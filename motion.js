@@ -2,7 +2,7 @@
 
 const PET_WIDTH = 120;
 const PET_HEIGHT = 100;
-const POSE = { lift: 0, lean: 0, stretch: 0, ears: 0, stride: 0, paw: 0, eyes: 0, tail: 0 };
+const POSE = { lift: 0, lean: 0, stretch: 0, ears: 0, stride: 0, paw: 0, eyes: 0, tail: 0, recline: 0 };
 const poseKeys = Object.keys(POSE);
 const clampUnit = (value) => Math.min(1, Math.max(0, value));
 const easeOut = (value) => 1 - (1 - clampUnit(value)) ** 3;
@@ -12,6 +12,53 @@ function ellipse(context, x, y, rx, ry, fill, rotation = 0) {
   context.ellipse(x, y, rx, ry, rotation, 0, Math.PI * 2);
   context.fillStyle = fill;
   context.fill();
+}
+
+function sleepTransform(context, pose, side = 1, wide = false) {
+  const settle = pose.recline ?? 0;
+  if (settle <= 0) return;
+  // Compress in screen space after rolling, so the silhouette settles against
+  // its shadow instead of rotating around the edge of the canvas.
+  context.translate(60, 50 + 17 * settle);
+  const squash = wide ? 0.49 : 0.42;
+  context.scale(1 + 0.035 * settle, 1 - (squash - pose.stretch * 0.12) * settle);
+  // A wide shell is already horizontal. Tip it onto a flank without standing
+  // the pet on one claw.
+  context.rotate(-side * (wide ? 0.38 : 1.38) * settle);
+  context.translate(-60, -50);
+}
+
+function sleepLetters(time, still, settle) {
+  if (settle < 0.64) return [];
+  if (still) return [{ rise: 0.25, size: 6, opacity: 0.78 }];
+  return [0, 1, 2, 3].map((index) => {
+    const phase = ((time + index * 480) % 1920) / 1920;
+    return { rise: phase, size: 4 + phase * 4, opacity: Math.sin(Math.PI * phase) * settle };
+  });
+}
+
+function paintSleepLetters(ctx, time, still, settle, side = 1, flipGlyph = false) {
+  for (const { rise, size, opacity } of sleepLetters(time, still, settle)) {
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    ctx.translate(60 - side * (13 + rise * 20), 48 - rise * 31);
+    if (flipGlyph) ctx.scale(-1, 1);
+    ctx.rotate(-0.16 + rise * 0.2);
+    ctx.beginPath();
+    ctx.moveTo(-size / 2, -size / 2);
+    ctx.lineTo(size / 2, -size / 2);
+    ctx.lineTo(-size / 2, size / 2);
+    ctx.lineTo(size / 2, size / 2);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 3.4;
+    ctx.strokeStyle = "#282641";
+    ctx.stroke();
+    ctx.lineWidth = 1.65;
+    ctx.strokeStyle = "#e2ddff";
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 // Both prototypes share the same original character design and feet baseline.
@@ -26,6 +73,8 @@ function paintPet(context, pose, color) {
   const light = color === "blue" ? "#e3f2f3" : "#ffe4bc";
 
   ellipse(context, 60, 89, 32 + lift * 0.35, 4, "#22283c35");
+  context.save();
+  sleepTransform(context, pose);
   context.save();
   context.translate(38, bodyY + 4);
   context.rotate(-0.49 + tail);
@@ -52,6 +101,7 @@ function paintPet(context, pose, color) {
   ellipse(context, headX + 10, headY - 1, 2, 2.7 - eyes * 2.15, dark);
   ellipse(context, headX + 5, headY + 4, 2.6, 1.7, dark);
   ellipse(context, 75 + lean * 0.5 + paw * 14, bodyY + 5 - paw * 28, 7, 5, dark, -paw * 0.8);
+  context.restore();
 }
 
 // Rig channels are evaluated continuously. Retargeting samples the current
@@ -64,7 +114,7 @@ function rigPose(action, elapsed) {
     case "turn": return { ...POSE, lift: -1, lean: 1, ears: -0.20, tail: 0.18 };
     case "work": return { ...POSE, lean: 5, ears: -0.16, paw: 0.23 + 0.08 * step, tail: 0.06 };
     case "wait": return { ...POSE, lift: -1, ears: -0.24, tail: breath * 0.1 };
-    case "sleep": return { ...POSE, stretch: 0.87 + breath * 0.04, ears: 0.23, eyes: 1, tail: -0.32 };
+    case "sleep": return { ...POSE, stretch: 0.47 + breath * 0.12, ears: 0.28, eyes: 1, tail: -0.32, recline: 1 };
     case "greet": return { ...POSE, lift: -2, paw: 0.78 + step * 0.18, tail: step * 0.28 };
     case "high-five": return { ...POSE, lift: -3, lean: 3, paw: 1.12 * Math.sin(Math.PI * clampUnit(elapsed / 640)) };
     case "bow": {
@@ -192,9 +242,10 @@ function createPetPlayer(canvas, kind, color = "orange", perform, displayScale =
         target.stretch += accent.stretch;
         target.ears += accent.drag * 0.07;
       }
-      const blend = still ? 1 : easeOut(elapsed / 170);
+      const blend = still ? 1 : easeOut(elapsed / (action === "sleep" || from.recline ? 540 : 170));
       visible = Object.fromEntries(poseKeys.map((key) => [key, from[key] + (target[key] - from[key]) * blend]));
       paintPet(context, visible, color);
+      paintSleepLetters(context, time, still, visible.recline, 1, facing < 0);
       return;
     }
 
