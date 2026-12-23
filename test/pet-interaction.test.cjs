@@ -24,6 +24,35 @@ test("default home follows the composer border while explicit homes stay normali
   assert.deepEqual(restingHome(explicit, expanded), homePoint(explicit, layout.bounds));
 });
 
+test("1000% pet sizes persist and render at the largest safe size above normal settings", () => {
+  const manifest = require("../plugin.json");
+  const source = manifest.entries.web.map(read).join("\n");
+  const { preferencesOf, fitPetLayout, safePoint, seatsNear } = new Function("host", source +
+    "\nreturn { preferencesOf, fitPetLayout, safePoint, seatsNear };")({
+    React: {}, register() {}, settings() {},
+  });
+  const prefs = preferencesOf({ scale: 10, subagentScale: 11 });
+  assert.equal(prefs.scale, 10);
+  assert.equal(prefs.subagentScale, 10);
+  const large = { area: { left: 0, top: 0, right: 2600, bottom: 1200 }, obstacles: [] };
+  const small = { area: { left: 0, top: 0, right: 900, bottom: 700 },
+    obstacles: [{ left: 0, top: 400, right: 900, bottom: 700 }] };
+  const riggedPet = { rig: true };
+  const fitted = fitPetLayout(small, prefs.scale, riggedPet);
+  assert.equal(fitted.scale, 4);
+  assert.deepEqual(safePoint({ x: 0, y: 300 }, fitted.bounds, small.obstacles, fitted.body), { x: 0, y: 0 });
+  assert.equal(fitPetLayout(large, prefs.scale, riggedPet).scale, 10);
+  assert.equal(fitPetLayout(small, 2, riggedPet).scale, 2);
+
+  const child = { id: "child:test", pet: riggedPet };
+  const main = fitPetLayout(large, prefs.scale, riggedPet);
+  const [fullSeat] = seatsNear({ x: 0, y: 0 }, main, [child], prefs);
+  assert.equal(fullSeat.scale, 10);
+  const [fittedSeat] = seatsNear({ x: 0, y: 0 }, fitPetLayout(small, 1, riggedPet), [child], prefs);
+  assert.ok(fittedSeat.scale < 10);
+  assert.ok(fittedSeat.y + fittedSeat.body.bottom <= 400);
+});
+
 test("touch movement uses capture on the original hit target and cancels cleanly", () => {
   class Observer {
     observe() {}

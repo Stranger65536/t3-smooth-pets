@@ -194,8 +194,8 @@ test("the shipped catalog declares all 43 assets and migrates the retired pet to
   assert.equal(resolve(catalog, { default: "desk-dafeiyu" }, "default").name, "Dafeiyu");
   assert.equal(prefs({}).subagentScale, 0.8);
   assert.equal(prefs({ scale: 1.75 }).scale, 1.75);
-  assert.equal(prefs({ scale: 8, subagentScale: 0.1 }).scale, 2);
-  assert.equal(prefs({ scale: 8, subagentScale: 0.1 }).subagentScale, 0.4);
+  assert.equal(prefs({ scale: 12 }).scale, 10);
+  assert.equal(prefs({ subagentScale: 0.1 }).subagentScale, 0.4);
   assert.equal(resolve(catalog, { codex: "none" }, "codex"), null);
   const items = menu(catalog, "desk-clawd", true);
   const mixed = menu([{ id: "z", name: "Zebra" }, { id: "b", name: "bear" }, { id: "a", name: "Alpaca" }], "b", false);

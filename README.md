@@ -16,7 +16,7 @@ Hover over a pet for the grab cursor. Left-click to say hi, or drag to move the 
 
 Extension Settings includes per-agent selection, reset, hide, pin, quiet mode, and controls for size, roaming radius, and sleep delay. It also accepts up to four legacy 1536 × 2288 PNG/WebP sheets under 2 MiB each. Visible library cards cycle through animation previews. Set the buddy mascot separately from the main pet. The pair alternates synchronized high-fives, bows, and hops.
 
-**Main pet size** ranges from 65% to 200% and also applies to the buddy. **Subagent size** ranges from 40% to 200% and defaults to 80% of the base artwork size. The subagent slider is independent of the main slider.
+**Main pet size** ranges from 65% to 1000% and also applies to the buddy. **Subagent size** ranges from 40% to 1000% and defaults to 80% of the base artwork size. For settings above 200%, the overlay scales pets down when space is limited and restores the selected size when it fits.
 
 The library contains Clawd, Moffy, and Dafeiyu from Desk Pets, 40 mascots from the supplied pack, and two original companions. It includes 45 pets in total. Saved selections for the retired Desk Pets Codex mascot resolve to Codey. Icon mascots morph their outlines and gradients as they move. See [mascot attribution](MASCOT-SOURCES.txt) for the original asset links and usage notes.
 

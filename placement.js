@@ -113,11 +113,36 @@ function layoutAtScale(layout, scale, pet) {
   const envelope = rig ? RIG_BODY : BODY;
   return {
     ...layout,
+    scale,
     rig,
     bounds: { left, top, right: Math.max(left, right - width), bottom: Math.max(top, bottom - height) },
     body: { left: envelope.left * scale, top: envelope.top * scale, right: envelope.right * scale, bottom: envelope.bottom * scale },
     unavailable: layout.modal || right - left < width || bottom - top < height,
   };
+}
+
+function fitPetLayout(areaLayout, scale, pet) {
+  const requested = layoutAtScale(areaLayout, scale, pet);
+  if (scale <= 2 || requested.modal) return requested;
+
+  const fits = (layout) => !layout.unavailable &&
+    safePoint(homePoint(DEFAULT_HOME, layout.bounds), layout.bounds, layout.obstacles, layout.body);
+  if (fits(requested)) return requested;
+
+  // Find the largest safe size in 5% steps without changing the saved size.
+  let low = 20;
+  let high = Math.floor(Math.min(scale, (areaLayout.area.right - areaLayout.area.left) / PET_WIDTH,
+    (areaLayout.area.bottom - areaLayout.area.top) / PET_HEIGHT) * 20);
+  let best = layoutAtScale(areaLayout, 1, pet);
+  while (low <= high) {
+    const step = Math.floor((low + high) / 2);
+    const candidate = layoutAtScale(areaLayout, step / 20, pet);
+    if (fits(candidate)) {
+      best = candidate;
+      low = step + 1;
+    } else high = step - 1;
+  }
+  return best;
 }
 
 function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, readScale, readPet) {
@@ -166,7 +191,7 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
     for (const node of protectedNodes) if (!visibleControls.has(node)) controlSizes.unobserve(node);
     for (const node of visibleControls) if (!protectedNodes.has(node)) controlSizes.observe(node);
     protectedNodes = visibleControls;
-    return layoutAtScale({ area: { left, top, right, bottom }, obstacles, modal, composer }, readScale(), readPet?.());
+    return fitPetLayout({ area: { left, top, right, bottom }, obstacles, modal, composer }, readScale(), readPet?.());
   }
 
   function paint(point) {
