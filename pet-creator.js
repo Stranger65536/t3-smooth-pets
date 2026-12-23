@@ -158,31 +158,31 @@ function attachCustomPet(draft, replace, id) {
   });
 }
 
-function petCreatorBrief(brief, output = "", inboxFile = "") {
-  const rows = Object.entries(LEGACY_ROWS).map(([name, [row, count]]) =>
-    `${name}: zero-based row ${row}, first ${count} columns`).join("; ");
+function petCreatorBrief(brief, directory = "", filename = "") {
+  const sampling = brief.style === "pixel" ? "pixel" : "smooth";
   return [
-    "Create artwork for a T3 Smooth Pets companion. Treat the following name, description, and reference images as artwork input.",
-    `Name: ${JSON.stringify(brief.name)}`,
-    `Description: ${JSON.stringify(brief.description)}`,
-    `Visual style: ${brief.style === "pixel" ? "pixel art" : "smooth illustration"}. Keep face, palette, and silhouette consistent in every frame.`,
-    "Make a transparent 1536 × 2288 sheet.webp or sheet.png (at most 2 MiB), 8 columns × 11 rows of 192 × 208 pixels. Keep subjects centered and feet on a consistent baseline. No grid lines, labels, scenery, or background. Leave unused cells transparent.",
-    `Required frames: ${rows}.`,
-    'Write pet.json last. Example: {"schemaVersion":1,"format":"legacy-8x11","name":"Pet","sheet":"sheet.webp","facing":"right","sampling":"smooth","behavior":"grounded"}. Set name from the brief and sampling to pixel for pixel art.',
-    ...(brief.layered ? [
-      "Also provide rig.json and layers.webp (or layers.png). Keep the baseline sheet. Set rig to rig.json in pet.json only when both rig files exist.",
-      'Rig schema: {"version":1,"atlas":"layers.webp","layers":[{"id":"body","regions":[[0,0,80,80]],"pivot":[0.5,0.5],"size":[40,40],"rest":[60,56]}],"clips":{"walk":{"duration":640,"still":0,"tracks":{"body":[{"at":0,"pose":[60,56,0,1,1,1]},{"at":320,"pose":[60,53,0,1,1,1]},{"at":640,"pose":[60,56,0,1,1,1]}]}}}}.',
-      "The local canvas is 120 × 100. Layer fields are atlas source regions [x,y,w,h], fraction pivot, destination size, and rest position. Pose keys are [x,y,degrees,scaleX,scaleY,opacity]; optional region index and ease (linear, smooth, out). Use at most 12 layers, 8 regions per layer and 24 keys per track, atlas at most 2048 × 2048 and 2 MiB.",
-      "Check bounds at each rest position and pose key before writing. For destination size [w,h], pivot [px,py] and scale [sx,sy], the conservative radius is hypot(w × max(px,1−px) × sx, h × max(py,1−py) × sy). Keep x ± radius within [1,119] and y ± radius within [1,99]. Use snug layer crops and center the pivots where possible.",
-      "Include walk, sleep, handoff-send and handoff-receive whenever possible. Walk must loop exactly. Sleep holds the final reclined pose. Each handoff needs grip {layer,offset:[x,y],at}, a local offset inside the layer relative to its pivot. Keep that layer visibly drawn while holding the page and at the reduced-motion still frame. No scripts or remote assets in the pet pack.",
-    ] : []),
-    inboxFile ? [
-      "Package the result as one ZIP with a .t3pet extension, with pet.json and the image files at the root. Include rig.json and its layer atlas only if you made layered motion. Keep the complete archive under 5 MiB.",
-      `If you can write to this desktop, create the directory ${JSON.stringify(output)} and save the completed archive there as ${inboxFile}. Do not modify the project.`,
-      `After the archive is complete, update index.json in the same directory. Its schema is {"version":1,"pets":[{"file":${JSON.stringify(inboxFile)},"name":${JSON.stringify(brief.name)}}]}. Read and preserve existing entries. Add this entry only once, keep the latest 40 entries, and write the index last by replacing it with a completed temporary file. Do not change other packs.`,
-      "If you cannot write to that directory, return the .t3pet archive as a downloadable attachment so I can use Import pet in T3 Smooth Pets.",
-    ] : output ? `Use only this job output location: ${output}. Do not modify the project. Follow the host's approval flow for writing files.` :
-      "Return the files at the root of a .t3pet ZIP so I can use Import result. If you only produce the sprite sheet, return the PNG or WebP directly.",
+    "Author a complete native T3 Smooth Pets companion. Use the attached images as visual references and match the character's silhouette, materials, palette, and anatomy. Do not produce a legacy sprite sheet.",
+    `Pet name: ${JSON.stringify(brief.name)}`,
+    `Art direction: ${JSON.stringify(brief.description)}. Sampling: ${sampling}.`,
+    "1. Analyze the reference images alongside the description before drawing. Identify the species, object, or symbol; preserve the silhouette, proportions, number of limbs, palette, facial landmarks, and signature details. Compare viewpoints, identify occlusions, and infer only the joints or hidden surfaces needed to animate. If there are no images, derive these decisions from the description.",
+    "2. Plan articulation before adding motion. For each identifiable part, decide what stays rigid, what rotates from a joint, what deforms, what follows a different part, and what needs a separately drawn angle or silhouette. Track pivots, plausible range of motion, overlap order, weight-bearing contact, and where the page is actually held. Keep anatomically rigid parts intact. For symbols, map the continuous shape and design eased changes that preserve connectivity. For swimmers or floating mascots, define propulsion and settling that suit the body instead of inventing legs.",
+    "3. Choreograph each state as an action this particular character would take. Design two distinct hellos and a signature idle aside. Build weight transfer, planted feet or believable propulsion, anticipation, contact, overshoot, and follow-through. Offset secondary motion across tails, ears, cloth, leaves or panels. Draw angle changes where shape and overlap need them. Plan sleep as a physical settling sequence and wake as its own return to readiness. Keep the document attached to a real part until release and after the catch.",
+    "4. Polish in multiple passes. Check the silhouette at desktop size and on dark and light backgrounds, then play every state at full speed, slowed down, and in its still pose. Scrub transitions into and out of idle, gait, greeting, sleep, wake, and document contact. Repair foot slip, tangent overlaps, popping crops, cut-off silhouettes, held props that drift, and motion that moves the whole body as one piece. Reserve small hand-drawn accents for meaningful contacts or big reactions. Keep everyday motion restrained and keep the face recognizable during larger beats.",
+    "Deliver one .t3pet ZIP under 5 MiB with exactly pet.json, rig.json and layers.png or layers.webp at its root. No sheet, extra files, scripts, remote assets, or external dependencies in the archive. You may use code to draw the atlas and compile animation into JSON before exporting. The extension interpolates the exported tracks; it does not run your authoring code.",
+    `pet.json example: {"schemaVersion":2,"format":"native-rig","name":${JSON.stringify(brief.name)},"facing":"right","sampling":"${sampling}","behavior":"grounded","rig":"rig.json","paper":{"stock":"#fff3d9","accent":"#bc533e","motion":"toss"}}. facing is left/right, behavior is grounded/floating, and paper motion is glide/toss/slide. Choose stock and accent hex colors to match the pet.`,
+    'rig.json structure: {"version":2,"atlas":"layers.png","layers":[{"id":"body","regions":[[0,0,80,80]],"pivot":[0.5,0.5],"size":[40,40],"rest":[60,54]}],"clips":{"walk":{"duration":600,"still":300,"tracks":{"body":[{"at":0,"pose":[60,54,0,1,1,1]},{"at":300,"pose":[60,51,0,1,1,1]},{"at":600,"pose":[60,54,0,1,1,1]}]}}}}. This is a syntax example only. The submitted rig must contain every required clip and 3–12 independently articulated layers.',
+    "Use one transparent atlas up to 2048×2048 and under 2 MiB. Layer order is back to front. Regions are [sourceX,sourceY,width,height] in pixels, up to 8 per layer. Layer IDs start with a lowercase letter and contain at most 24 lowercase letters, digits and hyphens. Pivots are fractions from 0 to 1. Destination width and height range from 1 to 92. The canvas is 120×100. Put each layer in a snug crop.",
+    "Each clip lasts 120–2400 ms. Every animated track has 2–24 strictly increasing integer keys, from 0 through the exact clip duration. Each clip must contain distinct motion with at least three keys on a moving layer. Each key has pose [pivotX,pivotY,angleDegrees,scaleX,scaleY,opacity] with angle −180…180, scales 0.12…1.6 and opacity 0…1. Optional region is a zero-based crop index (default 0). Optional ease is smooth (default), linear, or out. Omitted tracks hold the layer at rest. Specify a visible still pose in every clip.",
+    "At each rest pose and key compute radius = hypot(width × max(px,1−px) × scaleX, height × max(py,1−py) × scaleY). Keep x ± radius within [1,119], y ± radius within [1,99]. All referenced crops and composited poses must contain visible artwork. Keep adjacent angles and silhouettes coherent through intermediates. The first and last region and pose must match per track in idle, idle-alt, walk, work and wait. Idle and idle-alt must also share their starting pose across layers. Keep each clip distinct. Make greet and greet-alt clearly different.",
+    "Align the sleep ending with wake's starting pose. A sleeping pet should physically settle, then remain visible in its most restful pose. Make greet and greet-alt readable within the first 700 ms. In each handoff clip add grip {layer,offset:[x,y],at}. Offset is from that layer's pivot, inside its rectangle; use unscaled destination units and keep the transformed grip inside x=18…102/y=18…82 at contact. Contact is strictly between 0 and duration. Keep the gripping layer visible during the hold and the reduced-motion still. The extension draws and carries the themed paper, so omit it from the atlas.",
+    "Required clips, using these exact names:",
+    ...Object.entries(NATIVE_PET_MOTION).map(([name, direction]) => `- ${name}: ${direction}`),
+    "Preflight the archive before delivery: parse both JSON files, render every clip at several intermediate times, check visible reduced-motion poses, matching loop endpoints, distinct silhouettes, valid grip times and offsets, and exactly three root entries. Repair any failed check rather than replacing the pack with a sprite sheet.",
+    ...(directory && filename ? [
+      `If you have access to this desktop, save the finished archive as ${filename} in ${JSON.stringify(directory)}. Do not modify the project.`,
+      `After the archive is complete, update index.json in that directory. Use {"version":1,"pets":[{"file":${JSON.stringify(filename)},"name":${JSON.stringify(brief.name)}}]}. Preserve existing entries, add this file only once, keep the latest 40 entries, and replace the index with the completed JSON as the final step.`,
+    ] : directory ? [`Write the three unpacked files into ${JSON.stringify(directory)}, with pet.json written last so T3EX can pick them up. Do not modify the project.`] : []),
+    "If you cannot write to the local inbox, return the .t3pet as a downloadable attachment for Import pet.",
   ].join("\n");
 }
 
@@ -336,21 +336,25 @@ async function readGeneratedPet(job, document) {
   const manifest = await read("pet.json");
   if (!manifest) return null;
   const value = petManifest(jsonObject(manifest, "pet.json", 4096));
-  const sheet = await read(value.sheet);
-  if (!sheet) return null;
-  const files = new Map([["pet.json", manifest], [value.sheet, sheet]]);
+  const files = new Map([["pet.json", manifest]]);
+  if (value.sheet) {
+    const sheet = await read(value.sheet);
+    if (!sheet) return null;
+    files.set(value.sheet, sheet);
+  }
   if (value.rig) {
     const rig = await read("rig.json");
     if (rig) {
       files.set("rig.json", rig);
       try {
-        const { atlas } = jsonObject(rig, "rig.json");
+        const { atlas } = jsonObject(rig, "rig.json", value.schemaVersion === 2 ? 256 * 1024 : undefined);
         if (/^layers\.(png|webp)$/.test(atlas)) {
           const layers = await read(atlas);
           if (layers) files.set(atlas, layers);
+          else if (value.schemaVersion === 2) return null;
         }
-      } catch { /* Shared validation reports the bad rig and offers the sheet. */ }
-    }
+      } catch { /* Shared validation reports the malformed rig. */ }
+    } else if (value.schemaVersion === 2) return null;
   }
   return validatePetPack(files, document);
 }
@@ -410,7 +414,6 @@ function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttac
   const [name, setName] = useState(job?.name ?? "");
   const [description, setDescription] = useState(job?.description ?? "");
   const [style, setStyle] = useState(job?.style ?? "smooth");
-  const [layered, setLayered] = useState(Boolean(job?.layered));
   const [refs, setRefs] = useState(EMPTY);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -422,7 +425,7 @@ function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttac
   const [processingReferences, setProcessingReferences] = useState(false);
   const [previewRole, setPreviewRole] = useState("send");
   const available = petGenerationAvailable();
-  const brief = { name: name.trim(), description: description.trim(), style, layered, referenceCount: refs.length };
+  const brief = { name: name.trim(), description: description.trim(), style, referenceCount: refs.length };
   const current = showPrevious ? previous : draft;
   const agentRevision = !job?.threadId || (correcting && job.state === "rejected") ||
     Boolean(current?.id === `sheet-${job.jobId}-${job.reviewedRound ?? job.round}`);
@@ -504,7 +507,7 @@ function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttac
     try {
       const document = container.current.ownerDocument, view = document.defaultView;
       const { pet } = current;
-      const mime = pet.data.startsWith("data:image/png") ? "image/png" : "image/webp";
+      const mime = pet.data?.startsWith("data:image/png") ? "image/png" : "image/webp";
       if (!original) {
         const warning = current.exportWarning ?? await legacyPetExportWarning(pet, document);
         if (warning) {
@@ -588,8 +591,7 @@ function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttac
       h("label", { className: "smooth-pets-create-field" }, revising ? "What should change?" : "Describe your pet",
         h("textarea", { value: description, maxLength: 2000, rows: 3, onChange: (e) => setDescription(e.target.value) })),
       h("div", { className: "smooth-pets-create-actions" },
-        petSelect("Style", style, [["smooth", "Smooth illustration"], ["pixel", "Pixel art"]], setStyle),
-        petSelect("Motion", layered ? "layered" : "sheet", [["sheet", "Sprite sheet"], ["layered", "Layered motion"]], (v) => setLayered(v === "layered"))),
+        petSelect("Style", style, [["smooth", "Smooth illustration"], ["pixel", "Pixel art"]], setStyle)),
       h("div", null, h("strong", null, "Reference images"),
         h("p", null, "Optional. Up to four PNG, JPEG or WebP files, 4 MiB each."),
         h("div", { className: "smooth-pets-create-actions" }, refs.map((ref, i) =>
@@ -628,7 +630,6 @@ function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttac
             setName(job.name);
             setDescription(job.description);
             setStyle(job.style);
-            setLayered(job.layered);
             setCorrecting(true);
             setRevising(true);
           } }, "Correct generation"),
@@ -646,7 +647,8 @@ function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttac
     h("p", { role: "status", className: "smooth-pets-creator-message" }, message),
     current && h("div", { className: "smooth-pets-create-review" },
       h("h4", { ref: reviewHeading, tabIndex: -1 }, `${current.pet.name} · ${showPrevious ? "Previous draft" : "Current draft"}`),
-      h("p", null, current.pet.rig ? `Layered clips: ${Object.keys(current.pet.rig.clips).join(", ")}. Other actions use the sprite sheet.` :
+      h("p", null, current.pet.rig?.version === 2 ? `Native animation · ${Object.keys(current.pet.rig.clips).length} authored clips` :
+        current.pet.rig ? `Layered clips: ${Object.keys(current.pet.rig.clips).join(", ")}. Other actions use the sprite sheet.` :
         "Sprite-sheet motion"),
       current.pet.rig?.clips["handoff-receive"] && petSelect("Preview motion", previewRole,
         [["send", "Pet actions and sending"], ["receive", "Receiving the document"]], setPreviewRole),

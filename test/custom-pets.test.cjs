@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { readPetZip, writePetZip, petManifest } = require("../pet-pack.js");
-const { validatePetRig, rigLayerPose, rigDocumentAnchor } = require("../pet-rig.js");
+const { validatePetRig, rigLayerPose, rigDocumentAnchor, NATIVE_PET_MOTION } = require("../pet-rig.js");
 
 const encode = (text) => new TextEncoder().encode(text);
 
@@ -14,6 +14,8 @@ test("pet archive round trips and rejects unsafe entry names, duplicates and cor
   const raster = Uint8Array.of(1, 2, 3);
   const bundle = [["pet.json", manifest], ["sheet.webp", raster]];
   assert.deepEqual([...await readPetZip(writePetZip(bundle), globalThis)], bundle);
+  const native = [["pet.json", manifest], ["rig.json", encode('{"version":2}')], ["layers.png", raster]];
+  assert.deepEqual([...await readPetZip(writePetZip(native), globalThis)], native);
   await assert.rejects(readPetZip(writePetZip([bundle[0], ["../sheet.webp", raster]]), globalThis), /only contain/);
   await assert.rejects(readPetZip(writePetZip([bundle[0], bundle[0]]), globalThis), /only contain/);
   const broken = writePetZip(bundle);
@@ -60,13 +62,16 @@ test("the manual edition never reads permission-gated agent APIs", () => {
   assert.equal(available, false);
 });
 
-test("generation asks for a valid rig example and writes only to the selected round", () => {
+test("generation requires native clips and writes only to the selected round", () => {
   const fsRead = (name) => fs.readFileSync(path.join(__dirname, "..", name), "utf8");
-  const build = new Function(fsRead("library.js") + fsRead("pet-creator.js") + "\nreturn petCreatorBrief;")();
-  const brief = build({ name: "Apricot", description: "A round orange mascot", style: "smooth", layered: true }, "C:/output/id/3");
+  const build = new Function("NATIVE_PET_MOTION", fsRead("pet-creator.js") + "\nreturn petCreatorBrief;")(NATIVE_PET_MOTION);
+  const brief = build({ name: "Apricot", description: "A round orange mascot", style: "smooth" }, "C:/output/id/3");
   assert.match(brief, /C:\/output\/id\/3/);
-  const example = JSON.parse(brief.split("\n").find((line) => line.startsWith("Rig schema: ")).slice(12, -1));
-  assert.doesNotThrow(() => validatePetRig(example, 128, 128));
+  assert.match(brief, /"format":"native-rig"/);
+  for (const clip of Object.keys(NATIVE_PET_MOTION)) assert.match(brief, new RegExp(`^- ${clip}:`, "m"));
+  assert.match(brief, /No sheet, extra files, scripts/);
+  assert.match(brief, /Analyze the reference images alongside the description/);
+  assert.match(brief, /Repair foot slip/);
 });
 
 test("reading generated output rejects an invalid job path before reaching the host", async () => {
@@ -105,10 +110,10 @@ test("generation sends only on explicit activation and records the scoped job", 
         models: [{ id: "test-model", name: "Test model" }] }],
     },
   };
-  const create = new Function("host", "useState", "h", "EMPTY", "packError",
+  const create = new Function("host", "useState", "h", "EMPTY", "packError", "NATIVE_PET_MOTION",
     read("library.js") + read("pet-creator.js") + "\nreturn PetAgentControls;")(
     host, (value) => [value, () => {}], (tag, props, ...children) => ({ tag, props, children }), [],
-    (message) => { throw new Error(message); },
+    (message) => { throw new Error(message); }, NATIVE_PET_MOTION,
   );
   const view = create({ ui: { Button: "action" }, job: null,
     brief: { name: "Apricot", description: "Round orange cat", style: "smooth" }, refs: [],
@@ -143,8 +148,8 @@ test("the pet inbox discovers local drops using UI-only host storage and outputs
     } },
     storage: { get: (key, fallback) => state.get(key) ?? fallback, set: async (key, value) => state.set(key, value) },
   };
-  const { scanPetInbox, petCreatorBrief } = new Function("host", read("library.js") + read("pet-pack.js") +
-    read("pet-creator.js") + "\nreturn { scanPetInbox, petCreatorBrief };")(host);
+  const { scanPetInbox, petCreatorBrief } = new Function("host", "NATIVE_PET_MOTION", read("library.js") + read("pet-pack.js") +
+    read("pet-creator.js") + "\nreturn { scanPetInbox, petCreatorBrief };")(host, NATIVE_PET_MOTION);
   const prompt = petCreatorBrief({ name: "Apricot", description: "A cat", style: "smooth" }, "C:/local/inbox", file);
   assert.match(prompt, /C:\/local\/inbox/);
   assert.ok(prompt.includes(file));
@@ -158,6 +163,42 @@ test("the pet inbox discovers local drops using UI-only host storage and outputs
   await scanPetInbox();
   assert.deepEqual(state.get("pet-inbox").pets, [{ file, name: "Apricot" }]);
   assert.match(state.get("pet-inbox").error, /invalid/);
+});
+
+function nativeRig() {
+  const rig = sampleRig();
+  rig.version = 2;
+  rig.layers.push(...["face", "feet"].map((id) => ({ ...rig.layers[0], id })));
+  rig.clips = Object.fromEntries(Object.keys(NATIVE_PET_MOTION).map((name, index) => [name, {
+    duration: 600, still: 300,
+    tracks: { body: [key(0), key(300, 60, 32 + index * 0.7), key(600)] },
+    ...(name.startsWith("handoff-") ? { grip: { layer: "body", offset: [5, 0], at: 300 } } : {}),
+  }]));
+  return rig;
+}
+
+test("native rigs reject missing, static, duplicated and discontinuous motion", () => {
+  const rig = nativeRig();
+  assert.equal(Object.keys(validatePetRig(rig, 32, 32).clips).length, 21);
+  const incomplete = structuredClone(rig);
+  delete incomplete.clips.greet;
+  assert.throws(() => validatePetRig(incomplete, 32, 32), /missing required clips: greet/);
+  const repeated = structuredClone(rig);
+  repeated.clips.greet = repeated.clips.idle;
+  assert.throws(() => validatePetRig(repeated, 32, 32), /repeats the motion/);
+  const staticRig = structuredClone(rig);
+  staticRig.clips.greet.tracks.body[1] = key(300);
+  assert.throws(() => validatePetRig(staticRig, 32, 32), /moving layer with at least three keys/);
+  rig.clips.wake.tracks.body[0] = key(0, 61);
+  assert.throws(() => validatePetRig(rig, 32, 32), /sleep and wake must share/);
+});
+
+test("a native manifest requires a themed paper and rejects a legacy sheet", () => {
+  const manifest = { schemaVersion: 2, format: "native-rig", name: "Apricot", rig: "rig.json",
+    facing: "right", sampling: "smooth", behavior: "grounded", paper: { stock: "#fff3d9", accent: "#bc533e", motion: "toss" } };
+  assert.deepEqual(petManifest(manifest), manifest);
+  assert.throws(() => petManifest({ ...manifest, sheet: "sheet.png" }), /invalid settings/);
+  assert.throws(() => petManifest({ ...manifest, paper: { ...manifest.paper, motion: "unknown" } }), /invalid settings/);
 });
 
 test("paused generation retains its thread when the send finishes late", async () => {

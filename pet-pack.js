@@ -63,7 +63,7 @@ async function readPetZip(bytes, view) {
   const count = u16(end + 10);
   let pos = u32(end + 16);
   const directory = pos;
-  if (![2, 4].includes(count) || count !== u16(end + 8) || pos + u32(end + 12) !== end) invalid();
+  if (count < 2 || count > 4 || count !== u16(end + 8) || pos + u32(end + 12) !== end) invalid();
   const files = new Map();
   const ranges = [];
   let total = 0;
@@ -75,7 +75,7 @@ async function readPetZip(bytes, view) {
     const next = pos + 46 + nameLength + u16(pos + 30) + u16(pos + 32);
     if (next > end || u16(pos + 34) || offset + 30 > directory || u32(offset) !== 0x04034b50) invalid();
     const name = nameAt(pos + 46, nameLength);
-    if (!PET_PACK_NAMES.test(name) || files.has(name)) packError("Pet packs can only contain the manifest, sheet and optional rig files.");
+    if (!PET_PACK_NAMES.test(name) || files.has(name)) packError("Pet packs can only contain declared manifest, sheet and rig files.");
     if ((flags & ~0x080e) || ![0, 8].includes(method) || flags !== u16(offset + 6) ||
       method !== u16(offset + 8) || nameLength !== u16(offset + 26) || name !== nameAt(offset + 30, nameLength)) invalid();
     const start = offset + 30 + nameLength + u16(offset + 28);
@@ -118,14 +118,23 @@ function writePetZip(files) {
 }
 
 function petManifest(value) {
-  if (value.schemaVersion !== 1 || value.format !== "legacy-8x11" ||
+  const native = value.schemaVersion === 2 && value.format === "native-rig";
+  const legacy = value.schemaVersion === 1 && value.format === "legacy-8x11";
+  const color = (input) => typeof input === "string" && /^#[0-9a-f]{6}$/i.test(input);
+  const paper = value.paper;
+  if ((!native && !legacy) ||
     typeof value.name !== "string" || !value.name.trim() || value.name.length > 48 ||
-    !/^sheet\.(png|webp)$/.test(value.sheet) || !["left", "right"].includes(value.facing) ||
+    (legacy && !/^sheet\.(png|webp)$/.test(value.sheet)) ||
+    (native && (Object.keys(value).some((key) => !["schemaVersion", "format", "name", "rig", "facing", "sampling", "behavior", "paper"].includes(key)) ||
+      value.rig !== "rig.json" || !color(paper?.stock) || !color(paper?.accent) ||
+      Object.keys(paper).some((key) => !["stock", "accent", "motion"].includes(key)) ||
+      !["glide", "toss", "slide"].includes(paper?.motion))) || !["left", "right"].includes(value.facing) ||
     !["pixel", "smooth"].includes(value.sampling) || !["grounded", "floating"].includes(value.behavior) ||
     (value.rig !== undefined && value.rig !== "rig.json")) {
     packError("The pet manifest has an unsupported preset or invalid settings.");
   }
-  return { schemaVersion: 1, format: value.format, name: value.name.trim(), sheet: value.sheet,
+  return { schemaVersion: value.schemaVersion, format: value.format, name: value.name.trim(),
+    ...(legacy ? { sheet: value.sheet } : { paper: { stock: paper.stock, accent: paper.accent, motion: paper.motion } }),
     facing: value.facing, sampling: value.sampling, behavior: value.behavior, ...(value.rig ? { rig: value.rig } : {}) };
 }
 
@@ -223,6 +232,17 @@ async function petRaster(bytes, filename, document, exact = false, inspect) {
 
 async function validatePetPack(files, document) {
   const manifest = petManifest(jsonObject(files.get("pet.json"), "pet.json", 4096));
+  if (manifest.schemaVersion === 2) {
+    if (files.size !== 3) packError("Native packs must contain exactly pet.json, rig.json and one layer atlas.");
+    const raw = jsonObject(files.get("rig.json"), "rig.json", 256 * 1024);
+    if (raw.version !== 2 || !/^layers\.(png|webp)$/.test(raw.atlas)) packError("Native packs require rig version 2 and layers.png or layers.webp.");
+    try {
+      const atlas = await petRaster(files.get(raw.atlas), raw.atlas, document, false,
+        (image) => inspectRigRaster(raw, image, document, manifest.sampling));
+      return { pet: { name: manifest.name, manifest, rig: atlas.inspected, rigData: atlas.data,
+        form: manifest.behavior === "floating" ? "hover" : "animal" }, warning: "" };
+    } catch (error) { packError(error.message); }
+  }
   const sheet = await petRaster(files.get(manifest.sheet), manifest.sheet, document, true);
   const pet = { name: manifest.name, data: sheet.data, manifest,
     form: manifest.behavior === "floating" ? "hover" : "animal" };
@@ -233,7 +253,7 @@ async function validatePetPack(files, document) {
     try {
       if (files.size !== 4) packError("Layered packs need rig.json and a layer atlas.");
       const raw = jsonObject(files.get("rig.json"), "rig.json");
-      if (!/^layers\.(png|webp)$/.test(raw.atlas)) packError("The rig must use layers.png or layers.webp.");
+      if (raw.version !== 1 || !/^layers\.(png|webp)$/.test(raw.atlas)) packError("Sprite sheet packs require rig version 1 and layers.png or layers.webp.");
       const atlas = await petRaster(files.get(raw.atlas), raw.atlas, document, false,
         (image) => inspectRigRaster(raw, image, document, manifest.sampling));
       pet.rig = atlas.inspected;
@@ -270,9 +290,10 @@ function petDataBytes(data, view) {
 function encodeCustomPet(pet, view) {
   const encoder = new TextEncoder();
   const manifest = { schemaVersion: 1, format: "legacy-8x11", facing: "right", sampling: "pixel",
-    behavior: "grounded", sheet: pet.data.startsWith("data:image/png") ? "sheet.png" : "sheet.webp",
+    behavior: "grounded", ...(pet.data ? { sheet: pet.data.startsWith("data:image/png") ? "sheet.png" : "sheet.webp" } : {}),
     ...pet.manifest, name: pet.name };
-  const files = new Map([["pet.json", encoder.encode(JSON.stringify(manifest))], [manifest.sheet, petDataBytes(pet.data, view)]]);
+  const files = new Map([["pet.json", encoder.encode(JSON.stringify(manifest))]]);
+  if (manifest.sheet) files.set(manifest.sheet, petDataBytes(pet.data, view));
   if (pet.rig && pet.rigData) {
     const clips = Object.fromEntries(Object.entries(pet.rig.clips).map(([name, clip]) => {
       const tracks = Object.fromEntries(Object.entries(clip.tracks).map(([layer, keys]) => [layer,
@@ -280,7 +301,7 @@ function encodeCustomPet(pet, view) {
           ...(region ? { region } : {}), ...(ease === "smooth" ? {} : { ease }),
         })),
       ]));
-      return [name, { ...clip, still: clip.still === clip.duration ? undefined : clip.still, tracks }];
+      return [name, { ...clip, still: pet.rig.version === 1 && clip.still === clip.duration ? undefined : clip.still, tracks }];
     }));
     files.set("rig.json", encoder.encode(JSON.stringify({ ...pet.rig, clips })));
     files.set(pet.rig.atlas, petDataBytes(pet.rigData, view));

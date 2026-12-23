@@ -131,6 +131,11 @@ function documentAnchor(pet, point, size, face, receiving = false, stageScale = 
 
 function documentMotion(pet) {
   const [motif, , accent, release, reach, , gait] = handoffProfile(pet);
+  const paper = pet.manifest?.paper;
+  if (paper) {
+    const [curve, turn, flight] = { glide: [6, 0.25, 410], toss: [23, 0.65, 350], slide: [4, 0.12, 300] }[paper.motion];
+    return { motif, accent: paper.accent, release, reach, curve, turn, stock: paper.stock, flight };
+  }
   const water = gait === "swim" || gait === "surf";
   const precise = pet.form === "robot" || gait === "boot" || gait === "lock";
   const curve = water ? 6 : precise ? 5 : gait === "spring" || gait === "wing" ? 23 : 13;

@@ -29,7 +29,9 @@ function preferencesOf(value) {
 function libraryOf(value) {
   return Array.isArray(value)
     ? value.slice(0, 4).filter((pet) => typeof pet?.id === "string" && pet.id.startsWith("sheet-") &&
-      typeof pet.name === "string" && typeof pet.data === "string" && pet.data.length <= LEGACY_LIMIT * 1.4)
+      typeof pet.name === "string" && (typeof pet.data === "string" && pet.data.length <= LEGACY_LIMIT * 1.4 ||
+        pet.manifest?.schemaVersion === 2 && pet.rig?.version === 2 &&
+        typeof pet.rigData === "string" && pet.rigData.length <= LEGACY_LIMIT * 1.4))
     : EMPTY;
 }
 
@@ -473,7 +475,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
           if (previous?.node === node && previous.def === def && previous.size === size) next.set(id, previous);
           else {
             const canvas = node.querySelector("canvas");
-            const sprite = Boolean(def.data || def.path);
+            const sprite = Boolean(def.data || def.path || def.rigData);
             next.set(id, { node, canvas, def, sprite, size, player: renderPreview(canvas, def, () => scene.current?.clock.redraw(), size),
               distance: 0, lastPoint: null });
           }
@@ -889,6 +891,13 @@ function previewBeats(pet) {
     beats.push(["hop", "Hop", 860]);
   }
   beats.push(["delegate", "Handoff", HANDOFF_TIME]);
+  if (pet.rig?.version === 2) {
+    for (const [clip, label] of [["idle-alt", "Idle variation"], ["greet-alt", "Alternate hello"], ["turn", "Turn"], ["wake", "Wake up"],
+      ["wait", "Wait"], ["present", "Ready"], ["arrive", "Arrive"], ["retreat", "Leave"],
+      ["celebrate", "Celebrate"], ["error", "Error"], ["recover", "Recover"], ["bow", "Bow"], ["high-five", "High five"]]) {
+      beats.push([clip, label, pet.rig.clips[clip].duration]);
+    }
+  }
   return beats;
 }
 
@@ -1069,11 +1078,11 @@ function LiveLibrary({ pets, remove, ui, onChoose, selected }) {
     h("article", { key: pet.id, className: "smooth-pets-library-card", "data-selected": pet.id === selected },
       h("button", { type: "button", className: "smooth-pets-card-button", onClick: () => onChoose(pet.id),
         "aria-label": `Preview ${pet.name}`, "aria-pressed": pet.id === selected },
-        h("span", { className: "smooth-pets-library-badge" }, pet.data ? "Custom" : pet.id.startsWith("desk-") ? "Desk Pets" : pet.path ? "Mascot pack" : "Built-in"),
+      h("span", { className: "smooth-pets-library-badge" }, pet.data || pet.rigData ? "Custom" : pet.id.startsWith("desk-") ? "Desk Pets" : pet.path ? "Mascot pack" : "Built-in"),
         h("span", { className: "smooth-pets-preview", "aria-hidden": true },
           h("canvas", { "data-library-pet": pet.id, width: PET_WIDTH, height: PET_HEIGHT })),
         h("strong", null, pet.name)),
-      pet.data && h(ui.Button, { size: "xs", variant: "ghost", className: "smooth-pets-card-remove",
+      (pet.data || pet.rigData) && h(ui.Button, { size: "xs", variant: "ghost", className: "smooth-pets-card-remove",
         "aria-label": `Remove ${pet.name}`, onClick: () => remove(pet.id) }, "Remove"),
     )));
 }

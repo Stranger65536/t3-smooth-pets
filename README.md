@@ -26,7 +26,9 @@ On Windows, run `./package-extension.ps1` to build the ZIP in `dist/`, then choo
 
 ### Create and attach custom pets
 
-Open **Pet library → Pet generation prompt**, or **Open pet creator** when you already have a draft. Enter a name and description, choose a style and motion type, then select **Copy refined prompt for pet generation**. Paste it into your model’s chat and attach your reference images there.
+Open **Pet library → Pet generation prompt**, or **Open pet creator** when you already have a draft. Enter a name and description, choose a style, then select **Copy refined prompt for pet generation**. Paste it into your model’s chat and attach your reference images there.
+
+The prompt asks the model to analyze the reference anatomy and author a native layered pet with 21 required clips. A native `.t3pet` contains exactly the version 2 manifest, rig JSON, and a transparent layer atlas. The extension validates distinct motion, loop seams, sleep-to-wake continuity, document grips, visibility, and bounds before accepting it for review. Authoring code can produce those three files. Existing sprite packs remain available through **Import pet**.
 
 When a local agent can write files, the prompt directs it to place a completed `.t3pet` archive and update `inbox/index.json` under the extension’s T3 output directory. The extension checks on startup and periodically while T3EX is visible. You can also select **Check pet inbox**. Review a result before adding it to your library. For a hosted model or an agent without write access, download the archive and use **Import pet**. The default build uses the existing desktop output and clipboard APIs, with system permission for copying the prompt.
 
