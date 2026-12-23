@@ -28,6 +28,7 @@
   pointer-events: auto;
   touch-action: none;
   cursor: grab;
+  -webkit-app-region: no-drag;
 }
 
 .smooth-pets-hit:focus-visible {
@@ -36,8 +37,16 @@
   border-radius: 8px;
 }
 
-.smooth-pets-overlay[data-dragging="true"] .smooth-pets-hit {
+:is(.smooth-pets-overlay, .smooth-pets-actor)[data-dragging="true"] .smooth-pets-hit {
   cursor: grabbing;
+}
+
+.smooth-pets-layer:has([data-dragging="true"]) {
+  z-index: 82;
+}
+
+.smooth-pets-actor[data-dragging="true"] {
+  z-index: 1;
 }
 
 [data-pet-entering] .smooth-pets-hit {

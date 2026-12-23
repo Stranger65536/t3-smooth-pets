@@ -29,6 +29,14 @@ function sampleWalk(walk, time) {
   };
 }
 
+function advancePetPosition(from, to, elapsed) {
+  if (!from) return to;
+  const distance = Math.hypot(to.x - from.x, to.y - from.y);
+  const step = Math.max(0, elapsed) * 0.32;
+  if (distance <= step) return to;
+  return { x: from.x + (to.x - from.x) * step / distance, y: from.y + (to.y - from.y) * step / distance };
+}
+
 function roamTarget(home, here, layout, radius, direction) {
   for (const sign of [direction, -direction]) {
     for (const fraction of [1, 0.64, 0.36]) {
@@ -97,7 +105,8 @@ function createBehavior(placement) {
     if (homeGeneration !== placement.generation || homeValue !== options.home) {
       homeGeneration = placement.generation;
       homeValue = options.home;
-      home = layout && !layout.unavailable && safePoint(restingHome(options.home, layout), layout.bounds, layout.obstacles, layout.body);
+      home = options.home?.manual ? placement.manualHome ?? options.home :
+        layout && !layout.unavailable && safePoint(restingHome(options.home, layout), layout.bounds, layout.obstacles, layout.body);
     }
     const suspended = held || still || options.quiet || !home || !position || menuOpen;
     const changedActor = identity !== actorIdentity || mascot !== actorMascot;
@@ -125,12 +134,6 @@ function createBehavior(placement) {
       return pose(status);
     }
 
-    if (options.pinned) {
-      walk = null;
-      encounter = null;
-      if (home.x !== position.x || home.y !== position.y) placement.move(home);
-      return pose(time - idleSince >= options.sleepAfter * 1000 ? "sleep" : "idle");
-    }
     if (crumb) {
       const age = time - crumb.at;
       const beat = crumbBeat(age);
@@ -172,7 +175,8 @@ function createBehavior(placement) {
       walk = null;
       return pose("idle");
     }
-    if (time - idleSince >= options.sleepAfter * 1000) {
+    const sleepy = time - idleSince >= options.sleepAfter * 1000;
+    if (options.pinned || sleepy) {
       if (time >= nextHomeAttempt && Math.hypot(home.x - position.x, home.y - position.y) > 1) {
         const next = returnStep(position, home, layout, options.radius);
         if (next) {
@@ -182,7 +186,7 @@ function createBehavior(placement) {
         }
         nextHomeAttempt = time + 1500;
       }
-      return pose("sleep", "sleep");
+      return sleepy ? pose("sleep", options.pinned ? "idle" : "sleep") : pose("idle");
     }
     if (partner && time >= nextSocial) {
       const choices = forms.every((form, index) => contactForm(form, mascots[index])) ? PAIR_ACTIONS : PAIR_ACTIONS.slice(1);

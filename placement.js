@@ -145,7 +145,20 @@ function fitPetLayout(areaLayout, scale, pet) {
   return best;
 }
 
-function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, readScale, readPet) {
+function manualPetPoint(document, point) {
+  const viewport = document.defaultView.visualViewport;
+  const left = viewport?.offsetLeft ?? 0;
+  const top = viewport?.offsetTop ?? 0;
+  const width = viewport?.width ?? document.documentElement.clientWidth;
+  const height = viewport?.height ?? document.documentElement.clientHeight;
+  const { grabX = 0, grabY = 0 } = point;
+  return {
+    x: Math.max(left, Math.min(left + width - 1, point.x + grabX)) - grabX,
+    y: Math.max(top, Math.min(top + height - 1, point.y + grabY)) - grabY,
+  };
+}
+
+function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, readScale, readPet, extraTarget) {
   const document = element.ownerDocument;
   const view = document.defaultView;
   const listeners = new AbortController();
@@ -201,21 +214,16 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
   }
 
   function refresh(keepPosition = false) {
-    if (hidden?.()) return;
-    const previous = layout;
+    if (hidden?.() || drag) return;
     layout = measure();
     generation++;
-    if (drag?.active) finish(false, layout);
+    const savedHome = readHome();
+    if (keepPosition === true && position) {
+      const { grabX = PET_WIDTH * layout.scale / 2, grabY = PET_HEIGHT * layout.scale / 2 } = savedHome ?? {};
+      paint(manualPetPoint(document, { ...position, grabX, grabY }));
+    } else if (savedHome?.manual) paint(manualPetPoint(document, savedHome));
     else {
-      drag = null;
-      const savedHome = readHome();
-      let target = restingHome(savedHome, layout);
-      const perch = composerPerch(savedHome, layout);
-      const oldPerch = previous && composerPerch(savedHome, previous);
-      if (keepPosition === true && position) {
-        if (perch && oldPerch) target = { x: Math.min(perch.right, Math.max(perch.left, position.x)), y: perch.y };
-        else if (!perch && !oldPerch) target = position;
-      }
+      const target = restingHome(savedHome, layout);
       paint(layout.unavailable ? null : safePoint(target, layout.bounds, layout.obstacles, layout.body));
     }
     onLayout?.();
@@ -229,36 +237,31 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
     });
   }
 
-  function finish(commit, nextLayout = measure()) {
+  function finish(commit) {
     if (!drag) return;
     const previous = drag;
     drag = null;
     if (!previous.active) return;
-    layout = nextLayout;
+    layout = measure();
     generation++;
-    delete element.dataset.dragging;
+    delete previous.target.node.dataset.dragging;
     if (previous.hit.hasPointerCapture(previous.id)) previous.hit.releasePointerCapture(previous.id);
-    const point = commit && !layout.unavailable && safePoint(previous.desired, layout.bounds, layout.obstacles, layout.body);
-    if (point) {
-      paint(point);
-      saveHome(normalizedHome(point, layout.bounds, readHome()));
-    } else {
-      paint(layout.unavailable ? null : safePoint(previous.origin, layout.bounds, layout.obstacles, layout.body));
-    }
+    const point = commit ? previous.desired : previous.origin;
+    previous.target.paint(point);
+    if (commit) previous.target.save({ ...point, manual: true, grabX: previous.x, grabY: previous.y });
+    onLayout?.();
   }
 
   document.addEventListener("pointerdown", (event) => {
     if (event.button === 0) suppressClick = false;
-    if (drag || !position || event.defaultPrevented || !event.isPrimary || event.button !== 0 ||
-        event.target.closest?.(CONTROLS) || view.getComputedStyle(element).visibility !== "visible") return;
+    if (drag || hidden?.() || event.defaultPrevented || !event.isPrimary || event.button !== 0) return;
     const hit = event.target.closest?.("[data-pet-hit]");
-    if (!hit || !element.contains(hit)) return;
-    const x = event.clientX - position.x;
-    const y = event.clientY - position.y;
-    const layout = measure();
-    const { body } = layout;
-    if (layout.unavailable || x < body.left || x > body.right || y < body.top || y > body.bottom) return;
-    drag = { id: event.pointerId, hit, x, y, layout, origin: position, desired: position, active: false };
+    if (!hit) return;
+    const target = element.contains(hit) ? { node: element, point: position, paint, save: saveHome } : extraTarget?.(hit);
+    if (!target?.point || view.getComputedStyle(target.node).visibility !== "visible") return;
+    const x = event.clientX - target.point.x;
+    const y = event.clientY - target.point.y;
+    drag = { id: event.pointerId, hit, x, y, target, origin: target.point, desired: target.point, active: false };
   }, { ...options, capture: true });
 
   function track(event) {
@@ -274,17 +277,18 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
         return;
       }
       drag.active = true;
-      suppressClick = true;
-      element.dataset.dragging = "true";
+      suppressClick = drag.hit;
+      drag.target.node.dataset.dragging = "true";
       generation++;
     }
-    drag.desired = desired;
-    paint(safePoint(desired, drag.layout.bounds, drag.layout.obstacles, drag.layout.body));
+    drag.desired = manualPetPoint(document, { ...desired, grabX: drag.x, grabY: drag.y });
+    drag.target.paint(drag.desired);
+    onLayout?.();
     event.preventDefault();
   }
 
-  element.addEventListener("click", (event) => {
-    if (!suppressClick || event.detail === 0) return;
+  document.addEventListener("click", (event) => {
+    if (!suppressClick || event.detail === 0 || event.target.closest?.("[data-pet-hit]") !== suppressClick) return;
     suppressClick = false;
     event.preventDefault();
     event.stopPropagation();
@@ -322,22 +326,16 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
     if (!position || !direction || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
     event.stopPropagation();
-    const layout = measure();
-    if (layout.unavailable) return;
-    // Step past a control if it occupies the next few pixels in this direction.
-    for (let step = event.shiftKey ? 40 : 12; step <= 160; step += 12) {
-      const target = { x: position.x + direction[0] * step, y: position.y + direction[1] * step };
-      const point = safePoint(target, layout.bounds, layout.obstacles, layout.body);
-      if (!point || (point.x - position.x) * direction[0] + (point.y - position.y) * direction[1] < 1) continue;
-      paint(point);
-      saveHome(normalizedHome(point, layout.bounds, readHome()));
-      break;
-    }
+    const step = event.shiftKey ? 40 : 12;
+    const { grabX = PET_WIDTH * layout.scale / 2, grabY = PET_HEIGHT * layout.scale / 2 } = readHome() ?? {};
+    const point = manualPetPoint(document, { x: position.x + direction[0] * step, y: position.y + direction[1] * step, grabX, grabY });
+    paint(point);
+    saveHome({ ...point, manual: true, grabX, grabY });
   }, options);
   view.addEventListener("blur", () => finish(false), options);
-  view.addEventListener("resize", refresh, options);
+  view.addEventListener("resize", () => refresh(true), options);
   view.addEventListener("hashchange", () => refresh(true), options);
-  view.visualViewport?.addEventListener("resize", refresh, options);
+  view.visualViewport?.addEventListener("resize", () => refresh(true), options);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) finish(false);
     else refresh(true);
@@ -357,15 +355,13 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
   refresh();
   return {
     refresh,
-    cancelDrag() {
-      if (drag?.active) paint(drag.origin);
-      const previous = drag;
-      drag = null;
-      delete element.dataset.dragging;
-      if (previous?.hit.hasPointerCapture(previous.id)) previous.hit.releasePointerCapture(previous.id);
-    },
+    cancelDrag() { finish(false); },
     get layout() { return layout; },
     get position() { return position; },
+    get manualHome() {
+      const home = readHome();
+      return home?.manual ? manualPetPoint(document, home) : null;
+    },
     get generation() { return generation; },
     get held() { return Boolean(drag); },
     move(point) { if (!drag) paint(point); },

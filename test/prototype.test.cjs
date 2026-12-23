@@ -356,7 +356,7 @@ test("scrolling a keyboard-focused pet into view preserves its preview", () => {
 });
 const playback = new Function(
   ["motion.js", "placement.js", "choreography.js", "theatrics.js", "behavior.js"].map((file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8")).join("\n") +
-  "\nreturn { createBehavior, activeSubagents, clearSegment, layoutAtScale, safePoint, taskCardBeat };",
+  "\nreturn { createBehavior, advancePetPosition, activeSubagents, clearSegment, layoutAtScale, safePoint, taskCardBeat };",
 )();
 
 test("all 45 handoff profiles compose, land at the assigned seat and fall back in tight space", () => {
@@ -546,6 +546,34 @@ test("a roaming pet returns to its saved home to sleep and wakes immediately for
   assert.deepEqual(placement.position, { x: 240, y: 200 });
   input.status = "work";
   assert.equal(tick(9632).main, "work");
+});
+
+test("a manually placed pet roams and walks back to its dropped position", () => {
+  const { placement, input, tick } = behaviorFixture();
+  const dropped = { x: 180, y: 130, manual: true };
+  input.options.home = dropped;
+  placement.manualHome = placement.position = { x: dropped.x, y: dropped.y };
+  tick(0);
+  assert.equal(tick(2000).main, "walk");
+  assert.equal(placement.position.x, 180);
+  tick(2500);
+  assert.ok(placement.position.x > 180 && placement.position.x < 300);
+  tick(3600);
+  assert.equal(placement.position.x, 300);
+  assert.equal(tick(8000).main, "walk");
+  tick(8500);
+  assert.ok(placement.position.x > 180 && placement.position.x < 300);
+  tick(9600);
+  assert.deepEqual(placement.position, { x: 180, y: 130 });
+});
+
+test("a subagent travels from its displayed position when its destination changes", () => {
+  const { advancePetPosition } = playback;
+  const first = advancePetPosition({ x: 0, y: 0 }, { x: 200, y: 0 }, 25);
+  assert.deepEqual(first, { x: 8, y: 0 });
+  const retargeted = advancePetPosition(first, { x: 8, y: 300 }, 25);
+  assert.deepEqual(retargeted, { x: 8, y: 8 });
+  assert.deepEqual(advancePetPosition(retargeted, { x: 80, y: 80 }, 0), retargeted);
 });
 
 test("a pet takes a reachable detour home when a protected control blocks its direct path", () => {

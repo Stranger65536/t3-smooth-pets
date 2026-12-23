@@ -53,7 +53,7 @@ test("1000% pet sizes persist and render at the largest safe size above normal s
   assert.ok(fittedSeat.y + fittedSeat.body.bottom <= 400);
 });
 
-test("touch movement uses capture on the original hit target and cancels cleanly", () => {
+test("main and extra pets drag through controls, keep the drop position, and cancel cleanly", () => {
   class Observer {
     observe() {}
     disconnect() {}
@@ -61,18 +61,21 @@ test("touch movement uses capture on the original hit target and cancels cleanly
   const bind = new Function("MutationObserver", `const PET_WIDTH=120,PET_HEIGHT=100;
     ${read("placement.js")}\nreturn bindPlacement;`)(Observer);
   const handlers = new Map();
+  let redraw;
   const document = {
     body: {},
     documentElement: { clientWidth: 600, clientHeight: 460 },
     addEventListener: (type, handler) => handlers.set(type, handler),
-    querySelectorAll: () => [],
+    querySelectorAll: () => [control],
     defaultView: {
       ResizeObserver: Observer,
       addEventListener() {},
-      getComputedStyle: () => ({ visibility: "visible" }),
+      requestAnimationFrame(callback) { redraw = callback; return 1; },
+      getComputedStyle: () => ({ visibility: "visible", pointerEvents: "auto" }),
     },
   };
-  const element = { ownerDocument: document, style: {}, dataset: {}, contains: () => true, addEventListener() {} };
+  const control = { getBoundingClientRect: () => ({ left: 450, right: 600, top: 0, bottom: 140 }), matches: () => false };
+  const element = { ownerDocument: document, style: {}, dataset: {}, contains: (node) => node === hit, addEventListener() {} };
   let captured = 7; // A real touch initially captures its hit target implicitly.
   const hit = {
     closest: (selector) => selector === "[data-pet-hit]" ? hit : null,
@@ -80,8 +83,16 @@ test("touch movement uses capture on the original hit target and cancels cleanly
     setPointerCapture: (id) => { captured = id; },
     releasePointerCapture: () => { captured = null; },
   };
+  const extraHit = { ...hit, closest: (selector) => selector === "[data-pet-hit]" ? extraHit : null };
+  const extraNode = { dataset: {} };
+  const extraPoint = { x: 70, y: 90 };
+  let extraPosition;
+  let extraDrop;
   const saved = [];
-  const placement = bind(element, () => ({ x: .3, y: .3 }), (home) => saved.push(home), null, null, null, () => 1);
+  const placement = bind(element, () => saved.at(-1) ?? ({ x: .3, y: .3 }), (home) => saved.push(home),
+    null, null, null, () => 1, null, (target) => target === extraHit ? {
+      node: extraNode, point: extraPoint, paint(point) { extraPosition = point; }, save(point) { extraDrop = point; },
+    } : null);
   const origin = placement.position;
   const event = { target: hit, pointerId: 7, pointerType: "touch", button: 0, buttons: 0, isPrimary: true,
     clientX: origin.x + 50, clientY: origin.y + 50, preventDefault() {}, stopPropagation() {} };
@@ -94,11 +105,28 @@ test("touch movement uses capture on the original hit target and cancels cleanly
   assert.equal(captured, null);
   assert.deepEqual(saved, []);
   handlers.get("pointerdown")(event);
-  const end = { ...event, clientX: event.clientX + 32 };
+  const end = { ...event, clientX: 599, clientY: 1 };
   handlers.get("pointermove")(end);
   handlers.get("pointerup")(end);
-  assert.equal(placement.position.x, origin.x + 32);
-  assert.equal(saved.length, 1);
+  assert.deepEqual(placement.position, { x: 549, y: -49 });
+  assert.deepEqual(saved, [{ x: 549, y: -49, manual: true, grabX: 50, grabY: 50 }]);
+  handlers.get("scroll")();
+  redraw();
+  assert.deepEqual(placement.position, { x: 549, y: -49 });
+  const roamingPosition = { x: 501, y: 30 };
+  placement.move(roamingPosition);
+  handlers.get("scroll")();
+  redraw();
+  assert.deepEqual(placement.position, roamingPosition);
+  const extraStart = { ...event, target: extraHit, clientX: 110, clientY: 130 };
+  handlers.get("pointerdown")(extraStart);
+  handlers.get("pointermove")({ ...extraStart, clientX: 570, clientY: 34 });
+  assert.equal(extraNode.dataset.dragging, "true");
+  assert.deepEqual(extraPosition, { x: 530, y: -6 });
+  handlers.get("pointerup")({ ...extraStart, clientX: 570, clientY: 34 });
+  assert.deepEqual(extraDrop, { x: 530, y: -6, manual: true, grabX: 40, grabY: 40 });
+  assert.equal(extraNode.dataset.dragging, undefined);
+  assert.deepEqual(placement.position, roamingPosition);
 });
 
 test("the pet live region updates for new statuses and deduplicates repeated cues", () => {
