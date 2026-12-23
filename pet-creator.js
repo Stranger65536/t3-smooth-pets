@@ -95,17 +95,24 @@ function recordPetSend(expected, result) {
 }
 
 function writePetDraft(result, id) {
-  return withPetCreatorWrite(() => storePetDraft(result, id));
+  return withPetCreatorWrite(async () => {
+    try { await storePetDraft(result, id); }
+    catch (error) {
+      if (result?.pet?.stream) await removeUnusedPetStreams(result.pet);
+      throw error;
+    }
+  });
 }
 
-function storePetDraft(result, id) {
+async function storePetDraft(result, id) {
   const saved = host.storage.get(CUSTOM_DRAFTS, null);
   const current = saved ? saved.current : host.storage.get(CUSTOM_DRAFT, null);
   const previous = saved ? saved.previous : host.storage.get(CUSTOM_PREVIOUS, null);
-  return host.storage.set(CUSTOM_DRAFTS, {
+  await host.storage.set(CUSTOM_DRAFTS, {
     current: result ? { ...result, id } : null,
     previous: current && current.id !== id ? current : previous,
   });
+  if (current?.pet?.stream || previous?.pet?.stream) await removeUnusedPetStreams(current?.pet, previous?.pet);
 }
 
 function reviewPetResult(job) {
@@ -142,7 +149,10 @@ function changePetLibrary(change) {
   const next = petLibraryWrite.then(async () => {
     const current = libraryOf(host.storage.get("library", EMPTY));
     const result = change(current);
-    if (result !== current) await host.storage.set("library", result);
+    if (result !== current) {
+      await host.storage.set("library", result);
+      if (current.some((pet) => pet.stream)) await removeUnusedPetStreams(...current);
+    }
   });
   petLibraryWrite = next.catch(() => {});
   return next;
@@ -173,8 +183,8 @@ function petCreatorBrief(brief, directory = "", filename = "") {
     "Deliver one .t3pet ZIP under 5 MiB with exactly pet.json, rig.json and layers.png or layers.webp at its root. No sheet, extra files, scripts, remote assets, or external dependencies in the archive. You may use code to draw the atlas and compile animation into JSON before exporting. The extension interpolates the exported tracks; it does not run your authoring code.",
     `pet.json example: {"schemaVersion":2,"format":"native-rig","name":${JSON.stringify(brief.name)},"facing":"right","sampling":"${sampling}","behavior":"grounded","rig":"rig.json","paper":{"stock":"#fff3d9","accent":"#bc533e","motion":"toss"}}. facing is left/right, behavior is grounded/floating, and paper motion is glide/toss/slide. Choose stock and accent hex colors to match the pet.`,
     'rig.json structure: {"version":2,"atlas":"layers.png","layers":[{"id":"body","regions":[[0,0,80,80]],"pivot":[0.5,0.5],"size":[40,40],"rest":[60,54]}],"clips":{"walk":{"duration":600,"still":300,"tracks":{"body":[{"at":0,"pose":[60,54,0,1,1,1]},{"at":300,"pose":[60,51,0,1,1,1]},{"at":600,"pose":[60,54,0,1,1,1]}]}}}}. This is a syntax example only. The submitted rig must contain every required clip and 3–12 independently articulated layers.',
-    "Use one transparent atlas up to 2048×2048 and under 2 MiB. Layer order is back to front. Regions are [sourceX,sourceY,width,height] in pixels, up to 8 per layer. Layer IDs start with a lowercase letter and contain at most 24 lowercase letters, digits and hyphens. Pivots are fractions from 0 to 1. Destination width and height range from 1 to 92. The canvas is 120×100. Put each layer in a snug crop.",
-    "Each clip lasts 120–2400 ms. Every animated track has 2–24 strictly increasing integer keys, from 0 through the exact clip duration. Each clip must contain distinct motion with at least three keys on a moving layer. Each key has pose [pivotX,pivotY,angleDegrees,scaleX,scaleY,opacity] with angle −180…180, scales 0.12…1.6 and opacity 0…1. Optional region is a zero-based crop index (default 0). Optional ease is smooth (default), linear, or out. Omitted tracks hold the layer at rest. Specify a visible still pose in every clip.",
+    "Use one transparent atlas up to 4096×4096 and under 2 MiB. Layer order is back to front. Regions are [sourceX,sourceY,width,height] in pixels. Layer IDs start with a lowercase letter and contain at most 24 lowercase letters, digits and hyphens. Pivots are fractions from 0 to 1. Destination width and height range from 1 to 92. The canvas is 120×100. Put each layer in a snug crop.",
+    "Each clip lasts at least 120 ms. Every animated track has at least two strictly increasing integer millisecond keys, from 0 through the exact clip duration. Keep rig.json within 256 KiB. Each clip must contain distinct motion with at least three keys on a moving layer. Each key has pose [pivotX,pivotY,angleDegrees,scaleX,scaleY,opacity] with angle −180…180, scales 0.12…1.6 and opacity 0…1. Optional region is a zero-based crop index (default 0). Switch regions at successive keys for frame-by-frame animation. Optional ease is smooth (default), linear, or out. Omitted tracks hold the layer at rest. Specify a visible still pose in every clip.",
     "At each rest pose and key compute radius = hypot(width × max(px,1−px) × scaleX, height × max(py,1−py) × scaleY). Keep x ± radius within [1,119], y ± radius within [1,99]. All referenced crops and composited poses must contain visible artwork. Keep adjacent angles and silhouettes coherent through intermediates. The first and last region and pose must match per track in idle, idle-alt, walk, work and wait. Idle and idle-alt must also share their starting pose across layers. Keep each clip distinct. Make greet and greet-alt clearly different.",
     "Align the sleep ending with wake's starting pose. A sleeping pet should physically settle, then remain visible in its most restful pose. Make greet and greet-alt readable within the first 700 ms. In each handoff clip add grip {layer,offset:[x,y],at}. Offset is from that layer's pivot, inside its rectangle; use unscaled destination units and keep the transformed grip inside x=18…102/y=18…82 at contact. Contact is strictly between 0 and duration. Keep the gripping layer visible during the hold and the reduced-motion still. The extension draws and carries the themed paper, so omit it from the atlas.",
     "Required clips, using these exact names:",
@@ -349,7 +359,7 @@ async function readGeneratedPet(job, document) {
     if (rig) {
       files.set("rig.json", rig);
       try {
-        const { atlas } = jsonObject(rig, "rig.json", value.schemaVersion === 2 ? 256 * 1024 : undefined);
+        const { atlas } = jsonObject(rig, "rig.json", value.schemaVersion === 2 ? NATIVE_RIG_JSON_LIMIT : undefined);
         if (/^layers\.(png|webp)$/.test(atlas)) {
           const layers = await read(atlas);
           if (layers) files.set(atlas, layers);
@@ -532,7 +542,8 @@ function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttac
         }
       }
       const bytes = original ? petDataBytes(pet.data, view) : await validatePetExport(pet, document);
-      const url = view.URL.createObjectURL(new view.Blob([bytes], { type: original ? mime : "application/zip" }));
+      const type = original ? mime : pet.stream ? "application/octet-stream" : "application/zip";
+      const url = view.URL.createObjectURL(new view.Blob([bytes], { type }));
       const link = document.createElement("a");
       link.href = url;
       const ext = original ? mime.split("/")[1] : "t3pet";

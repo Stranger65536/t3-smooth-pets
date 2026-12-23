@@ -193,12 +193,86 @@ test("native rigs reject missing, static, duplicated and discontinuous motion", 
   assert.throws(() => validatePetRig(rig, 32, 32), /sleep and wake must share/);
 });
 
+test("native clips accept a long sequence of separately drawn frames", () => {
+  const source = nativeRig();
+  const frameCount = 180;
+  source.layers[0].regions = Array.from({ length: frameCount }, (_, index) =>
+    [index % 15 * 240, Math.floor(index / 15) * 240, 240, 240]);
+  const keys = Array.from({ length: frameCount }, (_, index) =>
+    ({ ...key(Math.round(index * 1000 / 60)), region: index }));
+  source.clips.greet = { duration: 3000, still: 1500, tracks: { body: [...keys, key(3000)] } };
+  const rig = validatePetRig(source, 4096, 4096);
+  const clip = rig.clips.greet;
+  assert.equal(rigLayerPose(rig.layers[0], clip, keys[179].at - 0.1).region, 178);
+  assert.equal(rigLayerPose(rig.layers[0], clip, keys[179].at).region, 179);
+
+  const last = source.clips.greet.tracks.body.at(-1);
+  last.at = source.clips.greet.duration = Number.MAX_SAFE_INTEGER;
+  let poseChecks = 0;
+  validatePetRig(source, 4096, 4096, () => true, () => ++poseChecks < 3000);
+});
+
+test("native pack import accepts a 4096-pixel atlas and rejects wider atlases before decoding", async () => {
+  const read = (name) => fs.readFileSync(path.join(__dirname, "..", name), "utf8");
+  const validatePetPack = new Function(read("library.js") + read("pet-rig.js") + read("pet-pack.js") +
+    "\nreturn validatePetPack;")();
+  const manifest = { schemaVersion: 2, format: "native-rig", name: "Apricot", rig: "rig.json",
+    facing: "right", sampling: "smooth", behavior: "grounded", paper: { stock: "#fff3d9", accent: "#bc533e", motion: "toss" } };
+  const header = new Uint8Array(24);
+  header.set([137, 80, 78, 71, 13, 10, 26, 10], 0);
+  header.set(encode("IHDR"), 12);
+  const dimensions = new DataView(header.buffer);
+  dimensions.setUint32(16, 4096);
+  dimensions.setUint32(20, 64);
+  let decodes = 0;
+  const document = {
+    defaultView: {
+      Blob,
+      createImageBitmap: async () => {
+        decodes++;
+        return { width: 4096, height: 64, close() {} };
+      },
+      FileReader: class { readAsDataURL() { this.result = "data:image/png;base64,AA=="; this.onload(); } },
+    },
+    createElement: () => ({ getContext: () => ({
+      drawImage() {}, clearRect() {}, save() {}, restore() {}, translate() {}, rotate() {}, scale() {},
+      getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255) }),
+    }) }),
+  };
+  const files = new Map([["pet.json", encode(JSON.stringify(manifest))],
+    ["rig.json", encode(JSON.stringify(nativeRig()))], ["layers.png", header]]);
+  assert.equal((await validatePetPack(files, document)).pet.rig.version, 2);
+  dimensions.setUint32(16, 4097);
+  await assert.rejects(validatePetPack(files, document), /up to 4096 × 4096/);
+  assert.equal(decodes, 1);
+});
+
 test("a native manifest requires a themed paper and rejects a legacy sheet", () => {
   const manifest = { schemaVersion: 2, format: "native-rig", name: "Apricot", rig: "rig.json",
     facing: "right", sampling: "smooth", behavior: "grounded", paper: { stock: "#fff3d9", accent: "#bc533e", motion: "toss" } };
   assert.deepEqual(petManifest(manifest), manifest);
   assert.throws(() => petManifest({ ...manifest, sheet: "sheet.png" }), /invalid settings/);
   assert.throws(() => petManifest({ ...manifest, paper: { ...manifest.paper, motion: "unknown" } }), /invalid settings/);
+});
+
+test("the streamed pack reader indexes clips by byte range without reading their payloads", async () => {
+  const read = (name) => fs.readFileSync(path.join(__dirname, "..", name), "utf8");
+  const readPetStream = new Function(read("pet-pack.js") + read("pet-rig.js") + read("pet-stream.js") +
+    "\nreturn readPetStream;")();
+  const header = encode(JSON.stringify({ schemaVersion: 3, format: "streamed-webm", name: "Frames",
+    facing: "right", behavior: "grounded", clips: { idle: 256, work: 128 } }));
+  const length = Buffer.alloc(4);
+  length.writeUInt32LE(header.length);
+  const clip = (size) => { const bytes = Buffer.alloc(size); bytes.writeUInt32BE(0x1a45dfa3); return bytes; };
+  const blob = new Blob(["T3PET3\r\n", length, header, clip(256), clip(128)]);
+  const reads = [];
+  const file = { size: blob.size, slice(start, end) { reads.push([start, end]); return blob.slice(start, end); } };
+  const offset = 12 + header.length;
+  assert.deepEqual((await readPetStream(file)).clips, { idle: { offset, bytes: 256 }, work: { offset: offset + 256, bytes: 128 } });
+  assert.deepEqual(reads, [[0, 12], [12, offset], [offset, offset + 4], [offset + 256, offset + 260]]);
+  await assert.rejects(readPetStream(blob.slice(0, -1)), /Invalid size for clip work/);
+  await assert.rejects(readPetStream(new Blob([blob, "x"])), /extra bytes/);
+  assert.equal(await readPetStream(new Blob(["PK\u0003\u0004"])), null);
 });
 
 test("paused generation retains its thread when the send finishes late", async () => {

@@ -2,6 +2,8 @@
 
 const CUSTOM_LIMIT = 4;
 const PET_PACK_LIMIT = 5 * 1024 * 1024;
+const NATIVE_ATLAS_SIZE = 4096;
+const NATIVE_RIG_JSON_LIMIT = 256 * 1024;
 const PET_PACK_NAMES = /^(?:pet\.json|rig\.json|(?:sheet|layers)\.(?:png|webp))$/;
 
 class PetPackError extends Error {}
@@ -145,16 +147,22 @@ function atlasInk(image, document) {
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   ctx.drawImage(image, 0, 0);
   const { width, height } = image;
-  const pixels = ctx.getImageData(0, 0, width, height).data;
   const stride = width + 1;
   const sums = new Uint32Array(stride * (height + 1));
-  for (let y = 0; y < height; y++) {
-    let row = 0;
-    for (let x = 0; x < width; x++) {
-      row += Number(pixels[(y * width + x) * 4 + 3] >= 32);
-      sums[(y + 1) * stride + x + 1] = row + sums[y * stride + x + 1];
+  const rowsPerRead = 64;
+  for (let top = 0; top < height; top += rowsPerRead) {
+    const rows = Math.min(rowsPerRead, height - top);
+    const pixels = ctx.getImageData(0, top, width, rows).data;
+    for (let y = 0; y < rows; y++) {
+      let row = 0;
+      const offset = (top + y) * stride;
+      for (let x = 0; x < width; x++) {
+        row += Number(pixels[(y * width + x) * 4 + 3] >= 32);
+        sums[offset + stride + x + 1] = row + sums[offset + x + 1];
+      }
     }
   }
+  canvas.width = 0;
   return ([x, y, w, h]) => {
     const top = y * stride;
     const bottom = (y + h) * stride;
@@ -182,15 +190,15 @@ function inspectRigRaster(raw, image, document, sampling) {
   });
 }
 
-async function petRaster(bytes, filename, document, exact = false, inspect) {
+async function petRaster(bytes, filename, document, exact = false, inspect, atlasSize = 2048) {
   const view = document.defaultView;
   const mime = filename.endsWith(".png") ? "image/png" : "image/webp";
   const signature = filename.endsWith(".png") ? bytes?.[0] === 137 : bytes?.[0] === 82;
   const [w, h] = bytes ? sheetSize(bytes) : [];
   if (!signature || !w || !h || bytes.length > LEGACY_LIMIT ||
-      (exact ? w !== SHEET_WIDTH || h !== SHEET_HEIGHT : w > 2048 || h > 2048)) {
+      (exact ? w !== SHEET_WIDTH || h !== SHEET_HEIGHT : w > atlasSize || h > atlasSize)) {
     packError(exact ? "The sheet must be a 1536 × 2288 PNG or WebP under 2 MiB." :
-      "The layer atlas must be a PNG or WebP up to 2048 × 2048 and under 2 MiB.");
+      `The layer atlas must be a PNG or WebP up to ${atlasSize} × ${atlasSize} and under 2 MiB.`);
   }
   let image;
   const blob = new view.Blob([bytes], { type: mime });
@@ -234,11 +242,11 @@ async function validatePetPack(files, document) {
   const manifest = petManifest(jsonObject(files.get("pet.json"), "pet.json", 4096));
   if (manifest.schemaVersion === 2) {
     if (files.size !== 3) packError("Native packs must contain exactly pet.json, rig.json and one layer atlas.");
-    const raw = jsonObject(files.get("rig.json"), "rig.json", 256 * 1024);
+    const raw = jsonObject(files.get("rig.json"), "rig.json", NATIVE_RIG_JSON_LIMIT);
     if (raw.version !== 2 || !/^layers\.(png|webp)$/.test(raw.atlas)) packError("Native packs require rig version 2 and layers.png or layers.webp.");
     try {
       const atlas = await petRaster(files.get(raw.atlas), raw.atlas, document, false,
-        (image) => inspectRigRaster(raw, image, document, manifest.sampling));
+        (image) => inspectRigRaster(raw, image, document, manifest.sampling), NATIVE_ATLAS_SIZE);
       return { pet: { name: manifest.name, manifest, rig: atlas.inspected, rigData: atlas.data,
         form: manifest.behavior === "floating" ? "hover" : "animal" }, warning: "" };
     } catch (error) { packError(error.message); }
@@ -271,12 +279,14 @@ async function importPetFile(file, document) {
     const pet = await importSheet(file, document);
     return { pet, warning: "", exportWarning: await legacyPetExportWarning(pet, document) };
   }
+  const stream = await readPetStream(file);
+  if (stream) return importStreamedPet(file, stream, document);
   if (file.size > PET_PACK_LIMIT) packError("Choose a pet pack under 5 MiB.");
   return validatePetPack(await readPetZip(new Uint8Array(await file.arrayBuffer()), document.defaultView), document);
 }
 
 async function legacyPetExportWarning(pet, document) {
-  if (pet.manifest) return "";
+  if (pet.manifest || pet.stream) return "";
   const filename = pet.data.startsWith("data:image/png") ? "sheet.png" : "sheet.webp";
   try { await petRaster(petDataBytes(pet.data, document.defaultView), filename, document, true); }
   catch (error) { return error.message; }
@@ -310,6 +320,11 @@ function encodeCustomPet(pet, view) {
 }
 
 async function validatePetExport(pet, document) {
+  if (pet.stream) {
+    const file = await petStreamStorage(document.defaultView, "get", pet.stream.key);
+    if (!file) packError("The streamed pet file is missing. Import the original pack again.");
+    return file;
+  }
   const bytes = encodeCustomPet(pet, document.defaultView);
   const validated = await validatePetPack(await readPetZip(bytes, document.defaultView), document);
   if (validated.warning) packError(validated.warning);

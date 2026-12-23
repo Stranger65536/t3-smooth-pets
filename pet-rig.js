@@ -44,7 +44,7 @@ function validatePetRig(raw, width, height, hasInk = () => true, hasVisiblePose 
   const ids = new Set();
   const layers = raw.layers.map((part) => {
     if (!part || typeof part.id !== "string" || !RIG_ID.test(part.id) || ids.has(part.id) ||
-      !Array.isArray(part.regions) || !part.regions.length || part.regions.length > 8 || !part.regions.every(region) ||
+      !Array.isArray(part.regions) || !part.regions.length || (!native && part.regions.length > 8) || !part.regions.every(region) ||
       !vector(part.pivot, 2) || part.pivot.some((v) => v < 0 || v > 1) ||
       !vector(part.size, 2) || part.size.some((v) => v < 1 || v > 92) ||
       !vector(part.rest, 2) || (native && !knownFields(part, ["id", "regions", "pivot", "size", "rest"]))) {
@@ -72,8 +72,8 @@ function validatePetRig(raw, width, height, hasInk = () => true, hasVisiblePose 
   const clips = Object.create(null);
   const motionSignatures = new Map();
   for (const [name, clip] of Object.entries(raw.clips)) {
-    if (!supported.includes(name) || !clip || !Number.isInteger(clip.duration) ||
-      clip.duration < 120 || clip.duration > 2400 || !clip.tracks || typeof clip.tracks !== "object" ||
+    if (!supported.includes(name) || !clip || !Number.isSafeInteger(clip.duration) ||
+      clip.duration < 120 || (!native && clip.duration > 2400) || !clip.tracks || typeof clip.tracks !== "object" ||
       Array.isArray(clip.tracks)) fail(`clip ${name} uses an unsupported name, duration or tracks.`);
     if (native && (!Number.isInteger(clip.still) ||
       !knownFields(clip, ["duration", "still", "tracks", ...(name.startsWith("handoff-") ? ["grip"] : [])]))) {
@@ -82,7 +82,7 @@ function validatePetRig(raw, width, height, hasInk = () => true, hasVisiblePose 
     const tracks = Object.create(null);
     for (const [layerId, keys] of Object.entries(clip.tracks)) {
       const part = byId.get(layerId);
-      if (!part || !Array.isArray(keys) || keys.length < 2 || keys.length > 24 ||
+      if (!part || !Array.isArray(keys) || keys.length < 2 || (!native && keys.length > 24) ||
         keys[0]?.at !== 0 || keys.at(-1)?.at !== clip.duration) fail(`clip ${name} has incomplete keys for ${layerId}.`);
       tracks[layerId] = keys.map((key, i) => {
         if (!key || !Number.isInteger(key.at) || (i && key.at <= keys[i - 1].at) ||
@@ -166,10 +166,15 @@ function validateRigVisibility(name, clip, layers, hasInk, hasVisiblePose, fail)
     }
     for (const key of keys ?? []) {
       ages.add(key.at);
-      if (key.at > 0) ages.add(key.at - 0.001);
+      if (key.at > 0) {
+        const before = key.at - 0.001;
+        ages.add(before < key.at ? before : key.at - 1);
+      }
     }
   }
-  for (let age = 16; age < clip.duration; age += 16) ages.add(age);
+  // Keep the extra raster checks bounded even when adjacent keys are far apart.
+  const sampleStep = Math.max(16, Math.ceil(clip.duration / 150));
+  for (let age = sampleStep; age < clip.duration; age += sampleStep) ages.add(age);
   if ([...ages].some((age) => layers.every((layer) => rigLayerPose(layer, clip, age).pose[5] < 0.12) ||
       !hasVisiblePose(layers, clip, age))) {
     fail(`clip ${name} has an invisible pose.`);
@@ -187,7 +192,12 @@ function rigLayerPose(layer, clip, age) {
   const keys = clip?.tracks[layer.id];
   if (!keys) return { pose: [...layer.rest, 0, 1, 1, 1], region: 0 };
   let index = 0;
-  while (index < keys.length - 1 && age >= keys[index + 1].at) index++;
+  let upper = keys.length;
+  while (index + 1 < upper) {
+    const middle = Math.floor((index + upper) / 2);
+    if (age >= keys[middle].at) index = middle;
+    else upper = middle;
+  }
   const key = keys[index], next = keys[index + 1];
   if (!next) return key;
   const ratio = Math.max(0, (age - key.at) / (next.at - key.at));

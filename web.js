@@ -32,7 +32,8 @@ function libraryOf(value) {
     ? value.slice(0, 4).filter((pet) => typeof pet?.id === "string" && pet.id.startsWith("sheet-") &&
       typeof pet.name === "string" && (typeof pet.data === "string" && pet.data.length <= LEGACY_LIMIT * 1.4 ||
         pet.manifest?.schemaVersion === 2 && pet.rig?.version === 2 &&
-        typeof pet.rigData === "string" && pet.rigData.length <= LEGACY_LIMIT * 1.4))
+        typeof pet.rigData === "string" && pet.rigData.length <= LEGACY_LIMIT * 1.4 ||
+        pet.stream?.key && PET_STREAM_KEY.test(pet.stream.key) && pet.stream.clips?.idle))
     : EMPTY;
 }
 
@@ -194,6 +195,7 @@ function renderPreview(canvas, pet, redraw, size = 1) {
   const rig = createPetPlayer(canvas, "rig", pet.color, sprite ? undefined : makeActing(pet.id, motionProfile({ form: "animal" })), size);
   if (!sprite) canvas.dataset.petArt = pet.id;
   const base = sprite ? spritePlayer(canvas, pet, rig, redraw) : rig;
+  if (pet.stream) return streamedPetPlayer(canvas, pet, base, redraw);
   return pet.rig && pet.rigData ? layeredPetPlayer(canvas, pet, base, redraw) : base;
 }
 
@@ -211,6 +213,7 @@ function observePetMenu(document, rect, choices, preview, pets = EMPTY, sourceCa
   let dockName;
   let dockFrame;
   let thumbnails;
+  const thumbnailPlayers = new Set();
   let search = "";
   let typedAt = 0;
   const byId = new Map(pets.map((pet) => [pet.id, pet]));
@@ -279,12 +282,15 @@ function observePetMenu(document, rect, choices, preview, pets = EMPTY, sourceCa
     dockName = null;
     search = "";
     thumbnails?.disconnect();
+    for (const player of thumbnailPlayers) player.dispose?.();
+    thumbnailPlayers.clear();
     thumbnails = new view.IntersectionObserver((entries) => {
       for (const { target, isIntersecting } of entries) {
         if (!isIntersecting) continue;
         thumbnails.unobserve(target);
         const pet = byId.get(target.dataset.petThumbnail);
         const player = renderPreview(target, pet, () => player.frame(0, true, 1));
+        if (player.dispose) thumbnailPlayers.add(player);
         player.frame(0, true, 1);
       }
     }, { root: panel });
@@ -361,6 +367,8 @@ function observePetMenu(document, rect, choices, preview, pets = EMPTY, sourceCa
     events.abort();
     observer.disconnect();
     thumbnails?.disconnect();
+    for (const player of thumbnailPlayers) player.dispose();
+    thumbnailPlayers.clear();
     if (dockFrame) view.cancelAnimationFrame(dockFrame);
   };
 }
@@ -480,11 +488,12 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
             node.style.width = `${PET_WIDTH * size}px`;
             node.style.height = `${PET_HEIGHT * size}px`;
             const canvas = node.querySelector("canvas");
-            const sprite = Boolean(def.data || def.path || def.rigData);
+            const sprite = Boolean(def.data || def.path || def.rigData || def.stream);
             next.set(id, { node, canvas, def, sprite, size, player: renderPreview(canvas, def, () => scene.current?.clock.redraw(), size),
               distance: 0, lastPoint: null });
           }
         }
+        for (const [id, actor] of actorsById) if (next.get(id) !== actor) actor.player.dispose?.();
         actorsById = next;
         activeInput = current;
         cachedGeneration = placement.generation;
@@ -695,6 +704,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       suppress();
       if (next) {
         clock.setPaused(true);
+        for (const actor of actorsById.values()) actor.player.pause?.();
         placement.cancelDrag();
         if (greeting.current) clearTimeout(greeting.current.timer);
         greeting.current = null;
@@ -716,6 +726,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       menu.current = null;
       settingsObserver.disconnect();
       document.removeEventListener("visibilitychange", suppress);
+      for (const actor of actorsById.values()) actor.player.dispose?.();
       clock.dispose();
       placement.dispose();
       scene.current = null;
@@ -889,12 +900,18 @@ function previewBeats(pet) {
     beats.push(["hop", "Hop", 860]);
   }
   beats.push(["delegate", "Handoff", HANDOFF_TIME]);
-  if (pet.rig?.version === 2) {
+  if (pet.stream) beats.unshift(["idle", "Play idle", pet.stream.clips.idle.duration]);
+  if (pet.rig?.version === 2 || pet.stream) {
+    const clips = pet.rig?.clips ?? pet.stream.clips;
     for (const [clip, label] of [["idle-alt", "Idle variation"], ["greet-alt", "Alternate hello"], ["turn", "Turn"], ["wake", "Wake up"],
       ["wait", "Wait"], ["present", "Ready"], ["arrive", "Arrive"], ["retreat", "Leave"],
       ["celebrate", "Celebrate"], ["error", "Error"], ["recover", "Recover"], ["bow", "Bow"], ["high-five", "High five"]]) {
-      beats.push([clip, label, pet.rig.clips[clip].duration]);
+      if (clips[clip]) beats.push([clip, label, clips[clip].duration]);
     }
+  }
+  if (pet.stream) {
+    return beats.map(([action, label, duration]) => [action, label,
+      action === "delegate" ? duration : pet.stream.clips[action]?.duration ?? duration]);
   }
   return beats;
 }
@@ -939,6 +956,7 @@ function LibraryAudition({ pet, receiver, receiverControl, onlyHandoff = false, 
       if (guestNode.hidden === handoff) {
         guestNode.hidden = !handoff;
         if (handoff) measurePaper();
+        else guestPlayer.pause?.();
       }
       if (!handoff) drawHandoffDocument(page, null);
       if (!still && playback && age >= duration && !handoff) {
@@ -997,7 +1015,7 @@ function LibraryAudition({ pet, receiver, receiverControl, onlyHandoff = false, 
     clock.setStill(true);
     if (beat === "delegate") control.current(previewBeats(pet).find(([action]) => action === "delegate"));
     else clock.redraw();
-    return () => { control.current = null; observer.disconnect(); clock.dispose(); };
+    return () => { control.current = null; observer.disconnect(); clock.dispose(); player.dispose?.(); guestPlayer.dispose?.(); };
   }, [pet, receiver]);
   const beats = previewBeats(pet);
   const compact = !onlyHandoff && pet.rig?.version === 2;
@@ -1064,12 +1082,16 @@ function LiveLibrary({ pets, remove, ui, onChoose, selected }) {
     const observer = new node.ownerDocument.defaultView.IntersectionObserver((entries) => {
       for (const { target, isIntersecting } of entries) {
         if (!isIntersecting) {
+          players.get(target)?.dispose?.();
           players.delete(target);
         } else if (!players.has(target)) {
           const pet = byId.get(target.dataset.libraryPet);
           if (!pet) continue;
           const paint = () => {
-            if (players.get(target) === player) player.frame(clock.time, true, 1);
+            if (players.get(target) === player) {
+              if (active === target) clock.redraw();
+              else player.frame(clock.time, true, 1);
+            }
           };
           const player = renderPreview(target, pet, paint);
           players.set(target, player);
@@ -1081,7 +1103,11 @@ function LiveLibrary({ pets, remove, ui, onChoose, selected }) {
     });
     clock.setStill(true);
     for (const canvas of node.querySelectorAll("[data-library-pet]")) observer.observe(canvas);
-    return () => { handlers.abort(); observer.disconnect(); players.clear(); clock.dispose(); };
+    return () => {
+      handlers.abort(); observer.disconnect(); clock.dispose();
+      for (const player of players.values()) player.dispose?.();
+      players.clear();
+    };
   }, [signature]);
   return h("div", { ref: library, className: "smooth-pets-library" }, pets.map((pet) =>
     h("article", { key: pet.id, className: "smooth-pets-library-card", "data-selected": pet.id === selected },
@@ -1091,7 +1117,7 @@ function LiveLibrary({ pets, remove, ui, onChoose, selected }) {
         h("span", { className: "smooth-pets-preview", "aria-hidden": true },
           h("canvas", { "data-library-pet": pet.id, width: PET_WIDTH, height: PET_HEIGHT })),
         h("strong", null, pet.name)),
-      (pet.data || pet.rigData) && h(ui.Button, { size: "xs", variant: "ghost", className: "smooth-pets-card-remove",
+      (pet.data || pet.rigData || pet.stream) && h(ui.Button, { size: "xs", variant: "ghost", className: "smooth-pets-card-remove",
         "aria-label": `Remove ${pet.name}`, onClick: () => remove(pet.id) }, "Remove"),
     )));
 }

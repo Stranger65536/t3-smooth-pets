@@ -30,13 +30,23 @@ Open **Pet library → Pet generation prompt**, or **Open pet creator** when you
 
 The prompt asks the model to analyze the reference anatomy and author a native layered pet with 21 required clips. A native `.t3pet` contains exactly the version 2 manifest, rig JSON, and a transparent layer atlas. The extension validates distinct motion, loop seams, sleep-to-wake continuity, document grips, visibility, and bounds before accepting it for review. Authoring code can produce those three files. Existing sprite packs remain available through **Import pet**.
 
+For frame-by-frame animation, build a streamed version 3 pack from local WebM clips and select **Import pet pack** in the library.
+
+```sh
+python tools/pack-streamed-pet.py MyPet.t3pet --name "My Pet" --clip idle=idle.webm --clip work=work.webm
+```
+
+`idle` is required and supplies the animation for actions without a matching clip. `idle`, `idle-alt`, `walk`, `work`, and `wait` loop. Other clips hold their last frame while the action remains active. Reduced motion uses the first frame. Videos play muted, preserve their aspect ratio, and can use a transparent background when the host decoder supports it. Use tightly cropped WebM videos up to 3840 × 2160. Streamed packs use local browser storage and have no app-level duration or pack-size limit. The host’s disk quota and video decoder still apply. Export a reviewed draft to make a portable copy.
+
+The version 3 container starts with the eight bytes `T3PET3\r\n` followed by a four-byte little-endian header length. The UTF-8 JSON header contains `schemaVersion`, `format`, `name`, `facing`, `behavior`, and a `clips` object that maps action names to byte lengths. The WebM files follow in the header’s clip order. Keeping each video as a contiguous byte range lets the player open one clip without decompressing the whole pack. This format is available through local file import.
+
 When a local agent can write files, the prompt directs it to place a completed `.t3pet` archive and update `inbox/index.json` under the extension’s T3 output directory. The extension checks on startup and periodically while T3EX is visible. You can also select **Check pet inbox**. Review a result before adding it to your library. For a hosted model or an agent without write access, download the archive and use **Import pet**. The default build uses the existing desktop output and clipboard APIs, with system permission for copying the prompt.
 
 The optional agent-enabled build (`./package-extension.ps1 -Edition Agent`) also supports direct dispatch on a host with the [local generation host patch](patches/t3ex-local-agent.patch). The prompt and inbox workflow works in the default build.
 
 Open a local thread or draft, then choose a configured provider, model and project. **Supervised** is the default. Use the thread's approval flow if it asks to write to the job folder. **Auto** allows workspace writes on providers that support it. If the host's sandbox cannot write to the output folder, copy the brief and import the returned files. Each generation or revision uses the selected provider's quota.
 
-Importing while the agent works is supported. Use **Review generated result** to move its output into your draft. **Stop watching** pauses output checks and keeps the generation thread available. To switch editions in the same profile, install the other ZIP over the current extension through T3EX. Replacement keeps the library, assignments and drafts. Uninstall removes the extension's stored data.
+Importing while the agent works is supported. Use **Review generated result** to move its output into your draft. **Stop watching** pauses output checks and keeps the generation thread available. To switch editions in the same profile, install the other ZIP over the current extension through T3EX. Replacement keeps the library, assignments and drafts. Uninstall removes data managed by T3EX. Streamed video files use separate browser storage and may remain until that site storage is cleared.
 
 Review the result before **Add to library**. A layered pack can supply walk, sleep, and both document-handoff poses, with sprite-sheet playback for other actions. Invalid rig data can be dropped by choosing **Use sprite sheet instead**. **Replace artwork** preserves the selected pet's name, ID and assignments. **Export pet pack** writes a portable file containing the art and playback data. See [the custom pet contract](CUSTOM-PET-DESIGN.md) for pack structure and compatibility boundaries.
 
