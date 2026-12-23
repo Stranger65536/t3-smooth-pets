@@ -24,6 +24,20 @@ Subagent arrivals, verified completion, failure, and cancellation have distinct 
 
 On Windows, run `./package-extension.ps1` to build the ZIP in `dist/`, then choose **Upload ZIP** in T3EX. Window-wide persistence targets the companion patch for T3 Code 0.1.17. Stock T3EX uses the main-chat overlay.
 
+### Create and attach custom pets
+
+Open **Pet library → Pet generation prompt**, or **Open pet creator** when you already have a draft. Enter a name and description, choose a style and motion type, then select **Copy refined prompt for pet generation**. Paste it into your model’s chat and attach your reference images there.
+
+When a local agent can write files, the prompt directs it to place a completed `.t3pet` archive and update `inbox/index.json` under the extension’s T3 output directory. The extension checks on startup and periodically while T3EX is visible. You can also select **Check pet inbox**. Review a result before adding it to your library. For a hosted model or an agent without write access, download the archive and use **Import pet**. The default build uses the existing desktop output and clipboard APIs, with system permission for copying the prompt.
+
+The optional agent-enabled build (`./package-extension.ps1 -Edition Agent`) also supports direct dispatch on a host with the [local generation host patch](patches/t3ex-local-agent.patch). The prompt and inbox workflow works in the default build.
+
+Open a local thread or draft, then choose a configured provider, model and project. **Supervised** is the default. Use the thread's approval flow if it asks to write to the job folder. **Auto** allows workspace writes on providers that support it. If the host's sandbox cannot write to the output folder, copy the brief and import the returned files. Each generation or revision uses the selected provider's quota.
+
+Importing while the agent works is supported. Use **Review generated result** to move its output into your draft. **Stop watching** pauses output checks and keeps the generation thread available. To switch editions in the same profile, install the other ZIP over the current extension through T3EX. Replacement keeps the library, assignments and drafts. Uninstall removes the extension's stored data.
+
+Review the result before **Add to library**. A layered pack can supply walk, sleep, and both document-handoff poses, with sprite-sheet playback for other actions. Invalid rig data can be dropped by choosing **Use sprite sheet instead**. **Replace artwork** preserves the selected pet's name, ID and assignments. **Export pet pack** writes a portable file containing the art and playback data. See [the custom pet contract](CUSTOM-PET-DESIGN.md) for pack structure and compatibility boundaries.
+
 The [window overlay host patch](patches/t3ex-window-overlay.patch) is bundled as source. It applies to T3EX 0.14.1 (`f213d9b`) and was checked on the Orchestrator-enabled host source at `6c010c1`. Apply it in a separate T3EX checkout and use that checkout's Windows installer to prepare a disposable profile against the official 0.1.17 archive. The patch carries the [T3EX license](patches/T3EX-LICENSE).
 
 ## Renderer selection

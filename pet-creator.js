@@ -1,0 +1,668 @@
+"use strict";
+
+const CUSTOM_JOB = "custom-pet-job";
+const CUSTOM_DRAFT = "custom-pet-draft";
+const CUSTOM_PREVIOUS = "custom-pet-previous";
+const CUSTOM_DRAFTS = "custom-pet-drafts";
+const PET_INBOX = "pet-inbox";
+const PET_INBOX_INDEX = "inbox/index.json";
+const PET_INBOX_FILE = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.t3pet$/;
+let petInboxScan;
+const PET_AGENT_EDITION = false;
+let petLibraryWrite = Promise.resolve();
+let petCreatorWrite = Promise.resolve();
+const PET_RUN_MODES = ["approval-required", "auto"];
+
+function withPetCreatorWrite(write) {
+  const result = petCreatorWrite.then(write);
+  petCreatorWrite = result.catch(() => {});
+  return result;
+}
+
+function parsePetInbox(bytes) {
+  const index = jsonObject(bytes, "Pet inbox index", 16 * 1024);
+  if (index.version !== 1 || !Array.isArray(index.pets) || index.pets.length > 40) {
+    packError("The pet inbox needs a version 1 index with at most 40 pets.");
+  }
+  const seen = new Set();
+  return index.pets.map((entry) => {
+    if (typeof entry?.file !== "string" || !PET_INBOX_FILE.test(entry.file) ||
+        typeof entry.name !== "string" || !entry.name.trim() || entry.name.length > 48 || seen.has(entry.file)) {
+      packError("The pet inbox has an invalid or duplicate pack entry.");
+    }
+    seen.add(entry.file);
+    return { file: entry.file, name: entry.name.trim() };
+  });
+}
+
+function scanPetInbox() {
+  if (petInboxScan) return petInboxScan;
+  petInboxScan = (async () => {
+    let snapshot;
+    try {
+      const index = await host.outputs?.read(PET_INBOX_INDEX);
+      snapshot = { pets: index ? parsePetInbox(new Uint8Array(index.bytes)) : [], error: "" };
+    } catch (error) {
+      snapshot = { pets: host.storage.get(PET_INBOX, null)?.pets ?? [],
+        error: error instanceof PetPackError ? error.message : "The local pet inbox is unavailable. You can still import a downloaded pack." };
+    }
+    if (JSON.stringify(snapshot) !== JSON.stringify(host.storage.get(PET_INBOX, null))) {
+      await host.storage.set(PET_INBOX, snapshot);
+    }
+  })().finally(() => { petInboxScan = null; });
+  return petInboxScan;
+}
+
+async function openPetInboxPack(filename, document) {
+  if (typeof filename !== "string" || !PET_INBOX_FILE.test(filename)) packError("Invalid inbox pack name.");
+  const result = await host.outputs.read(`inbox/${filename}`);
+  if (!result) packError("The pack is missing. Ask the agent to finish writing it, then check the inbox again.");
+  if (result.bytes.byteLength > PET_PACK_LIMIT) packError("Inbox pet packs must be under 5 MiB.");
+  const pack = await validatePetPack(await readPetZip(new Uint8Array(result.bytes), document.defaultView), document);
+  await writePetDraft(pack, `sheet-inbox-${filename.slice(0, -6)}`);
+  return pack.pet.name;
+}
+
+function startPetInbox() {
+  if (typeof host.outputs?.read !== "function") return;
+  const scan = () => scanPetInbox().catch(() => {});
+  scan();
+  const timer = setInterval(() => { if (!document.hidden) scan(); }, 15000);
+  host.onDispose?.(() => clearInterval(timer));
+}
+
+function samePetJob(a, b) {
+  return a?.jobId === b?.jobId && a?.round === b?.round &&
+    a?.state === b?.state && a?.sentAt === b?.sentAt;
+}
+
+function transitionPetJob(expected, update, matches = samePetJob) {
+  return withPetCreatorWrite(async () => {
+    const saved = host.storage.get(CUSTOM_JOB, null);
+    if (!matches(saved, expected)) return false;
+    await host.storage.set(CUSTOM_JOB, update(saved));
+    return true;
+  });
+}
+
+function recordPetSend(expected, result) {
+  return transitionPetJob(expected, (saved) => ({
+    ...saved, ...result, state: saved.state !== "sending" ? saved.state : result.threadId ? "running" : "check",
+  }), (saved, started) => saved?.jobId === started.jobId && saved.round === started.round &&
+    ["sending", "paused", "running", "check"].includes(saved.state));
+}
+
+function writePetDraft(result, id) {
+  return withPetCreatorWrite(() => storePetDraft(result, id));
+}
+
+function storePetDraft(result, id) {
+  const saved = host.storage.get(CUSTOM_DRAFTS, null);
+  const current = saved ? saved.current : host.storage.get(CUSTOM_DRAFT, null);
+  const previous = saved ? saved.previous : host.storage.get(CUSTOM_PREVIOUS, null);
+  return host.storage.set(CUSTOM_DRAFTS, {
+    current: result ? { ...result, id } : null,
+    previous: current && current.id !== id ? current : previous,
+  });
+}
+
+function reviewPetResult(job) {
+  return withPetCreatorWrite(async () => {
+    const saved = host.storage.get(CUSTOM_JOB, null);
+    if (!samePetJob(saved, job) || !saved?.result) return false;
+    await storePetDraft(saved.result, `sheet-${saved.jobId}-${saved.round}`);
+    const { result, ...reviewed } = saved;
+    await host.storage.set(CUSTOM_JOB, { ...reviewed, state: "reviewed", reviewedRound: saved.round });
+    return true;
+  });
+}
+
+function petRunDestination(environment, target, revision, run) {
+  if (!environment?.local || !target || target.environmentId !== environment.environmentId) return null;
+  if (revision && (target.archived || target.threadId !== revision.threadId ||
+      target.environmentId !== revision.environmentId)) return null;
+  const { instanceId, model, runtimeMode } = revision ? target : run;
+  if (!instanceId || !model || !PET_RUN_MODES.includes(runtimeMode)) return null;
+  return { environmentId: environment.environmentId, instanceId, model, runtimeMode };
+}
+
+function petRunFinished(job, thread, now) {
+  if (!thread || thread.threadId !== job.threadId || thread.environmentId !== job.environmentId ||
+      thread.running || thread.needs || ["preparing", "queued", "starting", "running", "waiting"].includes(thread.runStatus) ||
+      !["completed", "failed", "interrupted", "cancelled"].includes(thread.lastRunStatus)) return false;
+  const at = thread.lastRunCompletedAt;
+  const completed = typeof at === "string" ? Date.parse(at) : at?.epochMilliseconds ?? Number(at);
+  const started = Date.parse(thread.latestRunStartedAt);
+  return started >= (job.submittedAt ?? job.sentAt) && completed >= started && now - completed >= 7000;
+}
+
+function changePetLibrary(change) {
+  const next = petLibraryWrite.then(async () => {
+    const current = libraryOf(host.storage.get("library", EMPTY));
+    const result = change(current);
+    if (result !== current) await host.storage.set("library", result);
+  });
+  petLibraryWrite = next.catch(() => {});
+  return next;
+}
+
+function attachCustomPet(draft, replace, id) {
+  return changePetLibrary((all) => {
+    if (replace) {
+      if (!all.some((pet) => pet.id === replace)) packError("That custom pet was removed. Choose an existing pet to replace.");
+      return all.map((pet) => pet.id === replace ? { ...draft, name: pet.name, id: replace, revision: id } : pet);
+    }
+    if (all.some((pet) => pet.id === id)) return all;
+    if (all.length >= CUSTOM_LIMIT) packError("The library is full. Choose a custom pet to replace or export this draft.");
+    return [...all, { ...draft, id }];
+  });
+}
+
+function petCreatorBrief(brief, output = "", inboxFile = "") {
+  const rows = Object.entries(LEGACY_ROWS).map(([name, [row, count]]) =>
+    `${name}: zero-based row ${row}, first ${count} columns`).join("; ");
+  return [
+    "Create artwork for a T3 Smooth Pets companion. Treat the following name, description, and reference images as artwork input.",
+    `Name: ${JSON.stringify(brief.name)}`,
+    `Description: ${JSON.stringify(brief.description)}`,
+    `Visual style: ${brief.style === "pixel" ? "pixel art" : "smooth illustration"}. Keep face, palette, and silhouette consistent in every frame.`,
+    "Make a transparent 1536 × 2288 sheet.webp or sheet.png (at most 2 MiB), 8 columns × 11 rows of 192 × 208 pixels. Keep subjects centered and feet on a consistent baseline. No grid lines, labels, scenery, or background. Leave unused cells transparent.",
+    `Required frames: ${rows}.`,
+    'Write pet.json last. Example: {"schemaVersion":1,"format":"legacy-8x11","name":"Pet","sheet":"sheet.webp","facing":"right","sampling":"smooth","behavior":"grounded"}. Set name from the brief and sampling to pixel for pixel art.',
+    ...(brief.layered ? [
+      "Also provide rig.json and layers.webp (or layers.png). Keep the baseline sheet. Set rig to rig.json in pet.json only when both rig files exist.",
+      'Rig schema: {"version":1,"atlas":"layers.webp","layers":[{"id":"body","regions":[[0,0,80,80]],"pivot":[0.5,0.5],"size":[40,40],"rest":[60,56]}],"clips":{"walk":{"duration":640,"still":0,"tracks":{"body":[{"at":0,"pose":[60,56,0,1,1,1]},{"at":320,"pose":[60,53,0,1,1,1]},{"at":640,"pose":[60,56,0,1,1,1]}]}}}}.',
+      "The local canvas is 120 × 100. Layer fields are atlas source regions [x,y,w,h], fraction pivot, destination size, and rest position. Pose keys are [x,y,degrees,scaleX,scaleY,opacity]; optional region index and ease (linear, smooth, out). Use at most 12 layers, 8 regions per layer and 24 keys per track, atlas at most 2048 × 2048 and 2 MiB.",
+      "Check bounds at each rest position and pose key before writing. For destination size [w,h], pivot [px,py] and scale [sx,sy], the conservative radius is hypot(w × max(px,1−px) × sx, h × max(py,1−py) × sy). Keep x ± radius within [1,119] and y ± radius within [1,99]. Use snug layer crops and center the pivots where possible.",
+      "Include walk, sleep, handoff-send and handoff-receive whenever possible. Walk must loop exactly. Sleep holds the final reclined pose. Each handoff needs grip {layer,offset:[x,y],at}, a local offset inside the layer relative to its pivot. Keep that layer visibly drawn while holding the page and at the reduced-motion still frame. No scripts or remote assets in the pet pack.",
+    ] : []),
+    inboxFile ? [
+      "Package the result as one ZIP with a .t3pet extension, with pet.json and the image files at the root. Include rig.json and its layer atlas only if you made layered motion. Keep the complete archive under 5 MiB.",
+      `If you can write to this desktop, create the directory ${JSON.stringify(output)} and save the completed archive there as ${inboxFile}. Do not modify the project.`,
+      `After the archive is complete, update index.json in the same directory. Its schema is {"version":1,"pets":[{"file":${JSON.stringify(inboxFile)},"name":${JSON.stringify(brief.name)}}]}. Read and preserve existing entries. Add this entry only once, keep the latest 40 entries, and write the index last by replacing it with a completed temporary file. Do not change other packs.`,
+      "If you cannot write to that directory, return the .t3pet archive as a downloadable attachment so I can use Import pet in T3 Smooth Pets.",
+    ] : output ? `Use only this job output location: ${output}. Do not modify the project. Follow the host's approval flow for writing files.` :
+      "Return the files at the root of a .t3pet ZIP so I can use Import result. If you only produce the sprite sheet, return the PNG or WebP directly.",
+  ].join("\n");
+}
+
+function petGenerationAvailable() {
+  if (!PET_AGENT_EDITION) return false;
+  try {
+    return typeof host.agent?.useSend === "function" && typeof host.agent?.environment === "function" &&
+      typeof host.agent?.providers === "function" &&
+      typeof host.agent?.useProjects === "function" && typeof host.outputs?.dir === "function" &&
+      typeof host.outputs?.read === "function";
+  } catch {
+    // Older or UI-only hosts can expose permission-gated getters.
+    return false;
+  }
+}
+
+function PetAgentControls({ ui, job, brief, refs, onMessage, pending, processingReferences = false }) {
+  const send = host.agent.useSend();
+  const projects = host.agent.useProjects() ?? EMPTY;
+  const threads = host.agent.useThreads?.() ?? EMPTY;
+  const providers = (host.agent.providers() ?? EMPTY).filter((p) => p.enabled !== false && p.models?.length);
+  const [providerId, setProvider] = useState("");
+  const [modelId, setModel] = useState("");
+  const [projectId, setProject] = useState("");
+  const [selectedMode, setSelectedMode] = useState("");
+  const provider = providers.find((p) => p.instanceId === providerId) ?? providers[0];
+  const model = provider?.models.find((m) => m.id === modelId) ?? provider?.models.find((m) => m.isDefault) ?? provider?.models[0];
+  const project = projects.find((p) => p.projectId === projectId) ?? projects.find((p) => p.scratch) ?? projects[0];
+  const thread = job?.threadId && threads.find((item) => item.threadId === job.threadId && item.environmentId === job.environmentId);
+  const revision = Boolean(job?.threadId);
+  const modes = PET_RUN_MODES.filter((mode) => provider?.runtimeModes?.includes(mode));
+  const runtimeMode = modes.includes(selectedMode) ? selectedMode : modes[0];
+  const environment = host.agent.environment();
+  const run = { instanceId: provider?.instanceId, model: model?.id, runtimeMode };
+  const destination = petRunDestination(environment, revision ? thread : project, revision ? job : null, run);
+  const selectedProvider = revision ? providers.find((item) => item.instanceId === destination?.instanceId) : provider;
+  const allowed = destination && selectedProvider?.models.some((item) => item.id === destination.model);
+  const inFlight = pending.current || processingReferences ||
+    ["sending", "running", "check", "paused"].includes(job?.state) || Boolean(job?.result);
+  async function start() {
+    if (pending.current) return;
+    pending.current = true;
+    let started;
+    try {
+      const current = host.storage.get(CUSTOM_JOB, null);
+      if (!samePetJob(current, job) || inFlight) return;
+      assertPetBrief(brief);
+      if (!allowed) {
+        packError("Choose a local project and a configured model with a sandboxed run mode.");
+      }
+      const base = await host.outputs.dir();
+      const jobId = revision ? job.jobId : globalThis.crypto.randomUUID();
+      const round = revision ? job.round + 1 : 0;
+      if (round > 1000) packError("Start a new draft before requesting another revision.");
+      const submittedAt = Date.now();
+      const next = { ...job, ...brief, jobId, round, environmentId: destination.environmentId,
+        state: "sending", sentAt: submittedAt, submittedAt };
+      if (!await transitionPetJob(current, () => next)) return;
+      started = next;
+      const target = revision ? { threadId: job.threadId } : { newThread: { projectId: project.projectId, title: `Create pet: ${brief.name}` } };
+      const result = await send({ target, text: petCreatorBrief(brief, `${base}/${jobId}/${round}`), images: refs,
+        instanceId: destination.instanceId, model: destination.model, runtimeMode: destination.runtimeMode,
+        localDestination: destination });
+      await recordPetSend(next, result);
+    } catch (error) {
+      if (started) await recordPetSend(started, {}).catch(() => {});
+      onMessage(started ? `The send could not be confirmed. Check the thread or its output before starting another run. ${error.message}` : error.message);
+    } finally { pending.current = false; }
+  }
+  return h("div", { className: "smooth-pets-create-run" },
+    !revision && h("div", { className: "smooth-pets-create-actions", role: "group", "aria-label": "Run with" },
+      petSelect("Provider", provider?.instanceId ?? "", providers.map((p) => [p.instanceId, p.name ?? p.driver]),
+        (id) => { setProvider(id); setModel(""); setSelectedMode(""); }),
+      petSelect("Model", model?.id ?? "", (provider?.models ?? EMPTY).map((m) => [m.id, m.name ?? m.id]), setModel),
+      petSelect("Project", project?.projectId ?? "", projects.map((p) => [p.projectId, p.title]), setProject),
+      petSelect("Run mode", runtimeMode ?? "", modes.map((mode) =>
+        [mode, mode === "approval-required" ? "Supervised" : "Auto (workspace writes)"]), setSelectedMode)),
+    allowed ? h("p", null, `Sends ${refs.length} reference image${refs.length === 1 ? "" : "s"} to ${selectedProvider.name ?? selectedProvider.instanceId} / ${destination.model} (${destination.runtimeMode})${revision ? ` in ${thread.title}` : ""}. Uses your agent quota.`) :
+      h("p", null, "Open a local thread with an available model and sandboxed run mode, or copy the brief and import the result."),
+    h(ui.Button, { size: "sm", onClick: start, disabled: inFlight || !allowed }, revision ? "Send revision" : "Generate pet"));
+}
+
+function petSelect(label, value, choices, change) {
+  return h("label", { className: "smooth-pets-create-field" }, h("span", null, label),
+    h("select", { value, onChange: (event) => change(event.target.value) },
+      choices.length === 0 ? h("option", { value: "" }, "Unavailable") :
+        choices.map(([id, name]) => h("option", { key: id, value: id }, name))));
+}
+
+function assertPetBrief(brief) {
+  if (!brief.name.trim() || !brief.description.trim() && !brief.referenceCount) {
+    packError("Enter a name and either a description or a reference image.");
+  }
+}
+
+function jpegReferenceSize(bytes) {
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return [];
+  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 2;
+  while (offset < bytes.length && bytes[offset] === 0xff) {
+    while (bytes[offset] === 0xff) offset++;
+    const marker = bytes[offset++];
+    if (marker === 0xda || marker === 0xd9 || offset + 2 > bytes.length) break;
+    const length = data.getUint16(offset);
+    if (length < 2 || offset + length > bytes.length) break;
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker) && length >= 8) {
+      return [data.getUint16(offset + 5), data.getUint16(offset + 3)];
+    }
+    offset += length;
+  }
+  return [];
+}
+
+async function readPetReferences(files, document) {
+  const view = document.defaultView;
+  const refs = [];
+  for (const file of files) {
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type) || file.size > 4 * 1024 * 1024) {
+      packError("Choose PNG, JPEG or WebP references up to 4 MiB each.");
+    }
+    const header = await (file.type === "image/jpeg" ? file : file.slice(0, 32)).arrayBuffer();
+    const bytes = new Uint8Array(header);
+    const [width, height] = file.type === "image/jpeg" ? jpegReferenceSize(bytes) : sheetSize(bytes);
+    if (!width || !height || width > 4096 || height > 4096 || width * height > 12_000_000) {
+      packError("Choose reference images with dimensions up to 4096 pixels per side and 12 megapixels.");
+    }
+    const bitmap = await view.createImageBitmap(file);
+    let dataUrl;
+    try {
+      const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      dataUrl = canvas.toDataURL("image/webp", 0.88);
+    } finally { bitmap.close(); }
+    refs.push({ name: file.name.replace(/\.[^.]+$/, "").slice(0, 80) + ".webp", dataUrl });
+  }
+  return refs;
+}
+
+async function readGeneratedPet(job, document) {
+  if (!/^[a-f0-9-]{36}$/.test(job.jobId) || !Number.isInteger(job.round) || job.round < 0 || job.round > 1000) {
+    packError("The saved generation job has an invalid output location.");
+  }
+  const folder = `${job.jobId}/${job.round}`;
+  async function read(name) {
+    const file = await host.outputs.read(`${folder}/${name}`);
+    return file ? new Uint8Array(file.bytes) : null;
+  }
+  const manifest = await read("pet.json");
+  if (!manifest) return null;
+  const value = petManifest(jsonObject(manifest, "pet.json", 4096));
+  const sheet = await read(value.sheet);
+  if (!sheet) return null;
+  const files = new Map([["pet.json", manifest], [value.sheet, sheet]]);
+  if (value.rig) {
+    const rig = await read("rig.json");
+    if (rig) {
+      files.set("rig.json", rig);
+      try {
+        const { atlas } = jsonObject(rig, "rig.json");
+        if (/^layers\.(png|webp)$/.test(atlas)) {
+          const layers = await read(atlas);
+          if (layers) files.set(atlas, layers);
+        }
+      } catch { /* Shared validation reports the bad rig and offers the sheet. */ }
+    }
+  }
+  return validatePetPack(files, document);
+}
+
+function PetOutputWatcher({ job, container, onMessage }) {
+  const threads = host.agent.useThreads?.() ?? EMPTY;
+  const status = useRef(null);
+  status.current = threads.find((thread) => thread.threadId === job.threadId && thread.environmentId === job.environmentId);
+  host.React.useEffect(() => {
+    const document = container.current.ownerDocument;
+    let cancelled = false;
+    let timer;
+    let errors = 0;
+    const matches = () => !cancelled && samePetJob(host.storage.get(CUSTOM_JOB, null), job);
+    async function check() {
+      if (!matches()) return;
+      try {
+        const result = await readGeneratedPet(job, document);
+        if (!matches()) return;
+        if (result) {
+          await transitionPetJob(job, (saved) => ({ ...saved, state: "ready", result }));
+          return;
+        }
+        errors = 0;
+        const now = Date.now();
+        if (petRunFinished(job, status.current, now)) {
+          const rejection = "The thread finished without complete pet files. Check the thread, correct the generation, or import a result.";
+          await transitionPetJob(job, (saved) => ({ ...saved, state: "rejected", rejection }));
+          return;
+        }
+        if (now - job.sentAt > 30 * 60 * 1000) {
+          await transitionPetJob(job, (saved) => ({ ...saved, state: "check" }));
+          return;
+        }
+      } catch (error) {
+        if (++errors >= 3 && matches()) {
+          onMessage(error.message);
+          const rejected = error instanceof PetPackError;
+          await transitionPetJob(job, (saved) => ({ ...saved, state: rejected ? "rejected" : "check",
+            ...(rejected ? { rejection: error.message } : {}),
+          })).catch(() => {});
+          return;
+        }
+      }
+      if (matches()) timer = setTimeout(check, 2500);
+    }
+    check();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [job.jobId, job.round, job.sentAt, job.threadId, job.environmentId]);
+  return null;
+}
+
+function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttached, close }) {
+  const container = useRef(null), fileInput = useRef(null), referenceInput = useRef(null), pending = useRef(false);
+  const sending = useRef(false);
+  const heading = useRef(null), reviewHeading = useRef(null);
+  const [name, setName] = useState(job?.name ?? "");
+  const [description, setDescription] = useState(job?.description ?? "");
+  const [style, setStyle] = useState(job?.style ?? "smooth");
+  const [layered, setLayered] = useState(Boolean(job?.layered));
+  const [refs, setRefs] = useState(EMPTY);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [showPrevious, setShowPrevious] = useState(false);
+  const [replacement, setReplacement] = useState("");
+  const [briefText, setBriefText] = useState("");
+  const [revising, setRevising] = useState(false);
+  const [correcting, setCorrecting] = useState(false);
+  const [processingReferences, setProcessingReferences] = useState(false);
+  const [previewRole, setPreviewRole] = useState("send");
+  const available = petGenerationAvailable();
+  const brief = { name: name.trim(), description: description.trim(), style, layered, referenceCount: refs.length };
+  const current = showPrevious ? previous : draft;
+  const agentRevision = !job?.threadId || (correcting && job.state === "rejected") ||
+    Boolean(current?.id === `sheet-${job.jobId}-${job.reviewedRound ?? job.round}`);
+  const previewPet = useRef(null);
+  if (previewPet.current?.draft !== current) {
+    previewPet.current = { draft: current, pet: current ? { ...current.pet, id: current.id } : null };
+  }
+  const active = ["sending", "running", "check"].includes(job?.state);
+  useLayoutEffect(() => {
+    const target = reviewHeading.current ?? heading.current;
+    const nav = container.current?.closest(".smooth-pets-settings")?.querySelector("nav");
+    if (!target) return;
+    target.style.scrollMarginBlockStart = `${(nav?.offsetHeight ?? 0) + 12}px`;
+    target.scrollIntoView({ block: "start", behavior: "instant" });
+    target.focus({ preventScroll: true });
+    const view = target.ownerDocument.defaultView;
+    let pane = target.parentElement;
+    while (pane && !(pane.scrollHeight > pane.clientHeight &&
+      /auto|scroll/.test(view.getComputedStyle(pane).overflowY))) pane = pane.parentElement;
+    const frame = view.requestAnimationFrame(() => {
+      if (!pane || !target.isConnected) return;
+      const top = Math.max(pane.getBoundingClientRect().top, nav?.getBoundingClientRect().bottom ?? 0) + 12;
+      const delta = target.getBoundingClientRect().top - top;
+      if (delta < 0) pane.scrollTop += delta;
+    });
+    return () => view.cancelAnimationFrame(frame);
+  }, [current?.id]);
+
+  async function loadResult(event) {
+    const input = event.currentTarget;
+    const file = input.files[0];
+    input.value = "";
+    if (!file || pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setMessage("");
+    try {
+      await writePetDraft(await importPetFile(file, input.ownerDocument), `sheet-${globalThis.crypto.randomUUID()}`);
+      setShowPrevious(false);
+      setRevising(false);
+    } catch (error) { setMessage(error.message); }
+    finally { setBusy(false); pending.current = false; }
+  }
+
+  async function copyBrief() {
+    try {
+      assertPetBrief(brief);
+      let directory;
+      try { directory = await host.outputs?.dir(); } catch { /* Downloadable pack fallback. */ }
+      const file = directory ? `${globalThis.crypto.randomUUID()}.t3pet` : "";
+      const text = petCreatorBrief(brief, directory ? `${directory}/inbox` : "", file);
+      setBriefText(text);
+      if (!active && !job?.jobId) await transitionPetJob(job, () => ({ ...brief, state: "manual" }));
+      try {
+        if (typeof host.system?.copy === "function") await host.system.copy(text);
+        else await container.current.ownerDocument.defaultView.navigator.clipboard.writeText(text);
+        setMessage("Prompt copied. Paste it into your model and attach your reference images there.");
+      } catch { setMessage("Select and copy the prompt below, then attach your images in the model's chat."); }
+    } catch (error) { setMessage(error.message); }
+  }
+
+  async function commit(spriteOnly) {
+    if (pending.current || !current) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      if (current.warning && !spriteOnly) return;
+      if (!replacement && library.length >= CUSTOM_LIMIT && !library.some((pet) => pet.id === current.id)) {
+        packError("Choose a custom pet to replace or export this draft.");
+      }
+      const chosen = replacement || current.id;
+      await attachCustomPet(current.pet, replacement, current.id);
+      onAttached(chosen, library.find((pet) => pet.id === replacement)?.name ?? current.pet.name);
+    } catch (error) { setMessage(error.message); }
+    finally { setBusy(false); pending.current = false; }
+  }
+
+  async function exportDraft(original = false) {
+    try {
+      const document = container.current.ownerDocument, view = document.defaultView;
+      const { pet } = current;
+      const mime = pet.data.startsWith("data:image/png") ? "image/png" : "image/webp";
+      if (!original) {
+        const warning = current.exportWarning ?? await legacyPetExportWarning(pet, document);
+        if (warning) {
+          setMessage(`This sheet cannot be exported as a pet pack. ${warning} Download the original sheet instead.`);
+          return;
+        }
+      }
+      const bytes = original ? petDataBytes(pet.data, view) : await validatePetExport(pet, document);
+      const url = view.URL.createObjectURL(new view.Blob([bytes], { type: original ? mime : "application/zip" }));
+      const link = document.createElement("a");
+      link.href = url;
+      const ext = original ? mime.split("/")[1] : "t3pet";
+      link.download = `${pet.name.replace(/[^a-z0-9-]/gi, "-") || "pet"}.${ext}`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => view.URL.revokeObjectURL(url), 1000);
+    } catch (error) { setMessage(error.message); }
+  }
+
+  async function newDraft() {
+    if (pending.current || sending.current || processingReferences || active) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      const reset = await withPetCreatorWrite(async () => {
+        if (!samePetJob(host.storage.get(CUSTOM_JOB, null), job)) return false;
+        await storePetDraft(null, null);
+        await host.storage.set(CUSTOM_JOB, null);
+        return true;
+      });
+      if (!reset) return;
+      setShowPrevious(false);
+      setRevising(false);
+      setCorrecting(false);
+      setName("");
+      setDescription("");
+      setRefs(EMPTY);
+      setBriefText("");
+      setReplacement("");
+      setMessage("New draft ready. Your previous draft is still available.");
+    } catch (error) { setMessage(error.message); }
+    finally { pending.current = false; setBusy(false); }
+  }
+
+  function changeWatch(state) {
+    transitionPetJob(job, (saved) => ({ ...saved, state,
+      sentAt: state === "running" ? Math.max(Date.now(), saved.sentAt + 1) : saved.sentAt,
+      submittedAt: saved.submittedAt ?? saved.sentAt,
+    })).catch((error) => setMessage(error.message));
+  }
+
+  async function showResult() {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      if (await reviewPetResult(job)) {
+        setShowPrevious(false);
+        setRevising(false);
+        setReplacement("");
+        setMessage("Generated result ready for review.");
+      }
+    } catch (error) { setMessage(error.message); }
+    finally { pending.current = false; setBusy(false); }
+  }
+
+  return h("div", { ref: container, className: "smooth-pets-creator", role: "group", "aria-label": "Generate or import a pet" },
+    available && job?.state === "running" && h(PetOutputWatcher, { job, container, onMessage: setMessage }),
+    h("div", { className: "smooth-pets-audition-heading" }, h("h3", { ref: heading, tabIndex: -1 }, "Pet generation prompt"),
+      h("div", { className: "smooth-pets-create-actions" },
+        (draft || job) && !active && h(ui.Button, { size: "xs", variant: "outline", disabled: busy || processingReferences, onClick: newDraft },
+          job?.result ? "Discard result and start over" : job?.state === "paused" ? "Abandon generation and start over" : "New draft"),
+        !draft && previous && !showPrevious && h(ui.Button, { size: "xs", variant: "outline", onClick: () => setShowPrevious(true) }, "Preview previous draft"),
+        h(ui.Button, { size: "xs", variant: "outline", onClick: close }, "Back to library"))),
+    h("p", null, `${library.length} of ${CUSTOM_LIMIT} custom slots used. You can preview or export a draft when the library is full.`),
+    h("p", null, "Paste the prompt into your model’s chat and attach any reference images there. Local agents can leave the result in the pet inbox. You can also import a downloaded pack."),
+    (!current || revising) && h(host.React.Fragment, null,
+      h("label", { className: "smooth-pets-create-field" }, "Name",
+        h("input", { value: name, maxLength: 48, onChange: (e) => setName(e.target.value) })),
+      h("label", { className: "smooth-pets-create-field" }, revising ? "What should change?" : "Describe your pet",
+        h("textarea", { value: description, maxLength: 2000, rows: 3, onChange: (e) => setDescription(e.target.value) })),
+      h("div", { className: "smooth-pets-create-actions" },
+        petSelect("Style", style, [["smooth", "Smooth illustration"], ["pixel", "Pixel art"]], setStyle),
+        petSelect("Motion", layered ? "layered" : "sheet", [["sheet", "Sprite sheet"], ["layered", "Layered motion"]], (v) => setLayered(v === "layered"))),
+      h("div", null, h("strong", null, "Reference images"),
+        h("p", null, "Optional. Up to four PNG, JPEG or WebP files, 4 MiB each."),
+        h("div", { className: "smooth-pets-create-actions" }, refs.map((ref, i) =>
+          h("button", { key: i, type: "button", className: "smooth-pets-reference", "aria-label": `Remove ${ref.name}`,
+            onClick: () => setRefs((all) => all.filter((item) => item !== ref)) }, h("img", { src: ref.dataUrl, alt: "" }), "Remove")),
+          h(ui.Button, { size: "xs", variant: "outline", disabled: refs.length >= 4 || processingReferences,
+            onClick: () => referenceInput.current.click() }, "Add images")),
+        h("input", { ref: referenceInput, type: "file", accept: "image/png,image/jpeg,image/webp", multiple: true, hidden: true,
+          async onChange(event) {
+            const input = event.currentTarget, files = [...input.files];
+            input.value = "";
+            if (files.length + refs.length > 4) { setMessage("Choose up to four reference images."); return; }
+            setProcessingReferences(true);
+            try {
+              const added = await readPetReferences(files, input.ownerDocument);
+              setRefs((currentRefs) => [...currentRefs, ...added].slice(0, 4));
+              setMessage("");
+            }
+            catch (error) { setMessage(error.message); }
+            finally { setProcessingReferences(false); }
+          } })),
+      available && agentRevision && h(PetAgentControls, { ui, job, brief, refs, onMessage: setMessage,
+        pending: sending, processingReferences }),
+      available && !agentRevision && h("p", null, "This draft belongs to a different import or generation. Copy a revision brief or return to the latest generated draft.")),
+    (active || job?.state === "paused" || job?.state === "rejected" || job?.result) && h("div", { className: "smooth-pets-create-run" },
+      h("strong", null, job.result ? "Generated result available" : job.state === "rejected" ? "Generated result needs correction" :
+        job.state === "paused" ? "Output checks paused" :
+        job.state === "running" ? "Waiting for the pet files" : "Check the generation thread before sending again"),
+      job.state === "rejected" && h("p", null, job.rejection),
+      h("div", { className: "smooth-pets-create-actions" },
+        available && job.threadId && h(ui.Button, { size: "xs", variant: "outline",
+          onClick: () => host.agent.open?.({ threadId: job.threadId, environmentId: job.environmentId }) }, "Open generation thread"),
+        job.result && h(ui.Button, { size: "xs", variant: "outline", disabled: busy, onClick: showResult }, "Review generated result"),
+        available && job.state === "rejected" && job.threadId && h(ui.Button, { size: "xs", variant: "outline",
+          onClick: () => {
+            setName(job.name);
+            setDescription(job.description);
+            setStyle(job.style);
+            setLayered(job.layered);
+            setCorrecting(true);
+            setRevising(true);
+          } }, "Correct generation"),
+        available && ["paused", "check", "sending", "rejected"].includes(job.state) &&
+          h(ui.Button, { size: "xs", variant: "outline", disabled: sending.current, onClick: () => changeWatch("running") },
+            job.state === "paused" ? "Resume watching" : "Check output"),
+        ["running", "check", "sending"].includes(job.state) &&
+          h(ui.Button, { size: "xs", variant: "outline", onClick: () => changeWatch("paused") }, "Stop watching"))),
+    h("div", { className: "smooth-pets-create-actions" },
+      h(ui.Button, { size: "sm", onClick: copyBrief }, "Copy refined prompt for pet generation"),
+      h(ui.Button, { size: "xs", variant: "outline", disabled: busy, onClick: () => fileInput.current.click() }, "Import result")),
+    h("input", { ref: fileInput, type: "file", accept: ".png,.webp,.t3pet,.zip", hidden: true, onChange: loadResult }),
+    briefText && h("label", { className: "smooth-pets-create-field" }, "Refined generation prompt",
+      h("textarea", { value: briefText, rows: 4, readOnly: true })),
+    h("p", { role: "status", className: "smooth-pets-creator-message" }, message),
+    current && h("div", { className: "smooth-pets-create-review" },
+      h("h4", { ref: reviewHeading, tabIndex: -1 }, `${current.pet.name} · ${showPrevious ? "Previous draft" : "Current draft"}`),
+      h("p", null, current.pet.rig ? `Layered clips: ${Object.keys(current.pet.rig.clips).join(", ")}. Other actions use the sprite sheet.` :
+        "Sprite-sheet motion"),
+      current.pet.rig?.clips["handoff-receive"] && petSelect("Preview motion", previewRole,
+        [["send", "Pet actions and sending"], ["receive", "Receiving the document"]], setPreviewRole),
+      previewRole === "receive" && current.pet.rig?.clips["handoff-receive"]
+        ? h(LibraryAudition, { key: `${current.id}:receive`, pet: receiver, receiver: previewPet.current.pet, onlyHandoff: true, ui })
+        : h(LibraryAudition, { key: current.id, pet: previewPet.current.pet, receiver, ui }),
+      current.warning && h("p", { role: "status" }, current.warning),
+      current.exportWarning && h("p", null, `Portable pack unavailable. ${current.exportWarning}`),
+      petSelect("Attach to library", replacement, [["", "Add as a new pet"], ...library.map((pet) => [pet.id, `Replace artwork for ${pet.name}`])], setReplacement),
+      replacement && h("p", null, "The selected pet’s assignments and saved home are kept."),
+      h("div", { className: "smooth-pets-create-actions" },
+        h(ui.Button, { size: "sm", disabled: busy, onClick: () => commit(Boolean(current.warning)) },
+          current.warning ? "Use sprite sheet instead" : replacement ? "Replace artwork" : "Add to library"),
+        !current.exportWarning && h(ui.Button, { size: "xs", variant: "outline", onClick: () => exportDraft() }, "Export pet pack"),
+        !current.pet.manifest && h(ui.Button, { size: "xs", variant: "outline", onClick: () => exportDraft(true) }, "Download original sheet"),
+        previous && h(ui.Button, { size: "xs", variant: "outline", onClick: () => setShowPrevious(!showPrevious) },
+          showPrevious ? "Preview current draft" : "Preview previous draft"),
+        !revising && h(ui.Button, { size: "xs", variant: "outline", onClick: () => setRevising(true) }, "Revise"))));
+}

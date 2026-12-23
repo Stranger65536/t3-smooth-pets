@@ -173,7 +173,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
     const height = frame.h;
     const baseline = 89 + pose.lift + pose.stretch * 1.8;
     const bank = (pose.tail + pose.stride * 0.13 + pose.paw * 0.14) * profile.bank;
-    const side = mirror && heading < 0 ? -1 : 1;
+    const side = mirror && ((heading < 0) !== (pet.manifest?.facing === "left")) ? -1 : 1;
     const perspective = 1 - (1 - Math.abs(heading)) * 0.27 * profile.depth;
     const squash = form === "emblem" ? 0.12 : 0.31;
     const scaleX = side * perspective * (1 + pose.stretch * 0.14);
@@ -188,7 +188,7 @@ function spritePlayer(canvas, pet, fallback, onReady, fixtureImage) {
     celContext.setTransform(drawScale, 0, 0, drawScale, 0, 0);
     celContext.clearRect(0, 0, PET_WIDTH, PET_HEIGHT);
     celContext.save();
-    celContext.imageSmoothingEnabled = !legacy || Boolean(directional);
+    celContext.imageSmoothingEnabled = pet.manifest ? pet.manifest.sampling === "smooth" : !legacy || Boolean(directional);
     celContext.translate(60 + pose.lean * 0.7, baseline);
     celContext.rotate(bank);
     celContext.scale(scaleX, scaleY);

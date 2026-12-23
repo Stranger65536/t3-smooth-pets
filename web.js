@@ -109,7 +109,7 @@ function seatsNear(home, layout, actors, options) {
   const stride = Math.max(options.scale, ...actors.map((actor) => actorScale(actor.id, options)));
   for (const actor of actors) {
     const scale = actorScale(actor.id, options);
-    const seatLayout = layoutAtScale(layout, scale);
+    const seatLayout = layoutAtScale(layout, scale, actor.pet);
     if (seatLayout.unavailable) break;
     const obstacles = [...seatLayout.obstacles, ...occupants.map(({ x, y, body }) => ({
       left: x + body.left - 9, right: x + body.right + 9,
@@ -188,11 +188,12 @@ function pickerColumn(root, pet, width, viewportWidth) {
     (x + width + gap <= pet.left || x >= pet.right + gap));
 }
 
-function renderPreview(canvas, pet, redraw) {
+function renderPreview(canvas, pet, redraw, size = 1) {
   const sprite = Boolean(pet.path || pet.data);
-  const rig = createPetPlayer(canvas, "rig", pet.color, sprite ? undefined : makeActing(pet.id, motionProfile({ form: "animal" })));
+  const rig = createPetPlayer(canvas, "rig", pet.color, sprite ? undefined : makeActing(pet.id, motionProfile({ form: "animal" })), size);
   if (!sprite) canvas.dataset.petArt = pet.id;
-  return sprite ? spritePlayer(canvas, pet, rig, redraw) : rig;
+  const base = sprite ? spritePlayer(canvas, pet, rig, redraw) : rig;
+  return pet.rig && pet.rigData ? layeredPetPlayer(canvas, pet, base, redraw) : base;
 }
 
 function observePetMenu(document, rect, choices, preview, pets = EMPTY, sourceCanvas) {
@@ -399,13 +400,19 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
   const [temporary, setTemporary] = useState(null);
   const [saveError, setSaveError] = useState(false);
   const mainScale = useRef(scale);
+  const mainEnvelope = useRef(null);
+  const preview = temporary && pets.find((item) => item.id === temporary.petId);
+  const riggedPlacement = Boolean((temporary?.actorId === "main" && preview ? preview : pet).rig ||
+    actors.some((actor) => actor.id === "companion" &&
+      (temporary?.actorId === actor.id && preview ? preview : actor.pet).rig));
   const action = actionForChat(chat);
 
   useLayoutEffect(() => {
     saved.current = home;
     mainScale.current = scale;
+    mainEnvelope.current = riggedPlacement ? { rig: true } : null;
     scene.current?.placement.refresh();
-  }, [home, scale]);
+  }, [home, scale, riggedPlacement]);
   useLayoutEffect(() => {
     let active = true;
     const root = element.current;
@@ -416,7 +423,8 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       saved.current = point;
       setSaveError(false);
       host.storage.set(MAIN_HOME_KEY, point).catch(() => { if (active && saved.current === point) setSaveError(true); });
-    }, () => scene.current?.clock.redraw(), () => Boolean(menu.current), inSettings, () => mainScale.current);
+    }, () => scene.current?.clock.redraw(), () => Boolean(menu.current), inSettings,
+      () => mainScale.current, () => mainEnvelope.current);
     const behave = createBehavior(placement);
     let activeInput;
     let actorsById = new Map();
@@ -466,9 +474,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
           else {
             const canvas = node.querySelector("canvas");
             const sprite = Boolean(def.data || def.path);
-            const rig = createPetPlayer(canvas, "rig", def.color, sprite ? undefined : makeActing(def.id, motionProfile({ form: "animal" })), size);
-            if (!sprite) canvas.dataset.petArt = def.id;
-            next.set(id, { node, canvas, def, sprite, size, player: sprite ? spritePlayer(canvas, def, rig, () => scene.current?.clock.redraw()) : rig,
+            next.set(id, { node, canvas, def, sprite, size, player: renderPreview(canvas, def, () => scene.current?.clock.redraw(), size),
               distance: 0, lastPoint: null });
           }
         }
@@ -511,7 +517,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         mascots: [current.pet.id, current.actors[0]?.pet.id],
         menuOpen: Boolean(menu.current || greeting.current || cue || resetAmbient) });
       resetAmbient = false;
-      function render(actor, pose, face, point, effect) {
+      function render(actor, pose, face, point, effect, rigTime) {
         if (!actor) return;
         const waving = !menu.current && greeting.current?.id === actor.node.dataset.petActor;
         if (waving) pose = "greet";
@@ -539,7 +545,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         const accent = reduced || previewing ? null : effect ?? eventAccent(actor.def, pose, time - actor.poseAt);
         actor.player.set(pose, time);
         actor.player.frame(time, reduced, face,
-          locomoting && !previewing ? actor.distance / actor.size : undefined, away, accent);
+          locomoting && !previewing ? actor.distance / actor.size : undefined, away, accent, rigTime);
         actor.canvas.style.transform = `scaleX(${actor.sprite ? 1 : face})`;
         if (actor.node.dataset.petState !== pose) actor.node.dataset.petState = pose;
       }
@@ -552,7 +558,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
       const partnerIndex = mainCue ? current.actors.findIndex((actor) => actor.event?.key === cue.key) : -1;
       const partnerSeat = partnerIndex < 0 ? null : seats[partnerIndex];
       const partnerSize = partnerIndex < 0 ? current.scale : actorScale(current.actors[partnerIndex].id, current.options);
-      const partnerLayout = partnerSeat ? layoutAtScale(layout, partnerSize) : null;
+      const partnerLayout = partnerSeat ? layoutAtScale(layout, partnerSize, current.actors[partnerIndex].pet) : null;
       const partnerDirection = partnerSeat && placement.position
         ? Math.sign(partnerSeat.x - placement.position.x) || 1 : result.face;
       const parentStage = mainCue ? ceremonyAt(cue, now - cue.at, partnerDirection, false) : null;
@@ -587,7 +593,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
           const catchPoint = handoffReceiver(current.pet, childPet, release + flight,
             from, partnerSeat, reveal, stationary);
           const start = documentAnchor(current.pet, placement.position, current.scale, partnerDirection);
-          const end = documentAnchor(childPet, catchPoint, partnerSize, -partnerDirection, true);
+          const end = documentAnchor(childPet, catchPoint, partnerSize, -partnerDirection, true, catchPoint.scale);
           const size = Math.max(0.8, Math.min(1.5, (current.scale + partnerSize) / 2));
           const split = stationary || !documentPathClear(current.pet, start, end, size, layout);
           handoffCue.document = { start, end, split, size, receiptAt: release + 330, receiptEnd: release + flight + 225 };
@@ -597,13 +603,13 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         handoff = { reveal, stage: handoffReceiver(current.pet, childPet, handoffAge, from, partnerSeat, reveal, stationary) };
       }
       const sender = handoff && handoffSender(current.pet, handoffAge, handoff.reveal);
-      render(main, sender?.pose ?? (mainCue && cue.kind !== "delegate" ? mainPose : result.main),
-        partnerDirection, placement.position, sender?.effect ?? result.effect);
+      const senderRig = handoff && current.pet.rig?.clips["handoff-send"];
+      const release = handoff ? documentMotion(current.pet).release : 0;
+      render(main, senderRig ? "handoff-send" : sender?.pose ?? (mainCue && cue.kind !== "delegate" ? mainPose : result.main),
+        partnerDirection, placement.position, sender?.effect ?? result.effect,
+        senderRig ? rigHandoffTime(current.pet, "handoff-send", handoffAge, release, HANDOFF_TIME) : undefined);
       const paper = handoff && handoffCue.document;
-      const frame = paper && documentFrame(current.pet, handoffAge, paper.start, paper.end, partnerDirection, paper.split, paper.size);
-      const visiblePage = frame && documentFrameFits(frame, paper.size, layout);
-      drawHandoffDocument(page, visiblePage && { ...frame, x: frame.x - placement.position.x, y: frame.y - placement.position.y },
-        paper?.size);
+      let receiverGrip = null;
       if (placement.position) {
         const center = placement.position.x + PET_WIDTH * current.scale / 2;
         root.toggleAttribute("data-pet-transfer-active", Boolean(handoff));
@@ -627,7 +633,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         const goal = goodMeeting(actor) ? safeMeeting : point;
         const shifted = arrival ? { x: arrival.x, y: arrival.y } :
           { x: point.x + stage.x + (goal.x - point.x) * (stage.approach ?? 0), y: point.y };
-        const actorLayout = view.size === current.scale ? layout : layoutAtScale(layout, view.size);
+        const actorLayout = layoutAtScale(layout, view.size, actor.pet);
         const shown = arrival ? shifted : shifted.x !== point.x && clearSegment(point, shifted, actorLayout) ? shifted : point;
         const pose = actor.id === "companion" ? result.buddy : stage.marker && goodMeeting(actor) ? gesture : stage.pose ?? actor.action;
         view.node.style.transform = `translate3d(${shown.x}px,${shown.y}px,0)`;
@@ -637,13 +643,23 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         view.node.toggleAttribute("data-pet-entering", Boolean(arrival && arrival.opacity < 0.95));
         const paperReceived = arrival && paper?.split && handoffAge >= paper.receiptAt && handoffAge < paper.receiptEnd;
         const receiving = Boolean(arrival?.receive || paperReceived);
-        view.node.toggleAttribute("data-pet-transfer-active", Boolean(arrival && visiblePage));
         view.node.toggleAttribute("data-pet-receiving", receiving);
         positionBadge(view.node.querySelector(receiving ? ".smooth-pets-arrival-label" : ".smooth-pets-tag:not(.smooth-pets-arrival-label)"),
           shown.x + PET_WIDTH * view.size / 2, shown.y, PET_HEIGHT * view.size, layout, receiving ? "above" : "bottom");
-        render(view, pose, actor.id === "companion" ? result.buddyFace : -direction, shown,
-          arrival ? DOCUMENT_MOTION_ONLY : undefined);
+        const receiverRig = arrival && actor.pet.rig?.clips["handoff-receive"];
+        render(view, receiverRig ? "handoff-receive" : pose, actor.id === "companion" ? result.buddyFace : -direction, shown,
+          arrival ? DOCUMENT_MOTION_ONLY : undefined, receiverRig
+            ? rigHandoffTime(actor.pet, "handoff-receive", handoffAge, release + documentMotion(current.pet).flight, HANDOFF_TIME) : undefined);
+        if (receiverRig) receiverGrip = placeDocumentGrip(view.player.grip, shown, view.size, arrival.scale);
       });
+      const held = paper && { sender: placeDocumentGrip(main?.player.grip, placement.position, current.scale), receiver: receiverGrip };
+      const frame = paper && documentFrame(current.pet, handoffAge, paper.start, paper.end, partnerDirection, paper.split, paper.size, held);
+      const visiblePage = frame && documentFrameFits(frame, paper.size, layout);
+      drawHandoffDocument(page, visiblePage && { ...frame, x: frame.x - placement.position.x, y: frame.y - placement.position.y },
+        paper?.size);
+      for (const [index, actor] of current.actors.entries()) {
+        actorsById.get(actor.id)?.node.toggleAttribute("data-pet-transfer-active", index === partnerIndex && Boolean(visiblePage));
+      }
       function goodMeeting(actor) {
         return safeMeeting && cue?.kind === "success" && actor.event?.key === cue.key;
       }
@@ -876,12 +892,12 @@ function previewBeats(pet) {
   return beats;
 }
 
-function LibraryAudition({ pet, receiver, receiverControl, ui }) {
+function LibraryAudition({ pet, receiver, receiverControl, onlyHandoff = false, ui }) {
   const canvas = useRef(null);
   const guest = useRef(null);
   const documentProp = useRef(null);
   const control = useRef(null);
-  const [beat, setBeat] = useState(null);
+  const [beat, setBeat] = useState(onlyHandoff ? "delegate" : null);
   const [previewStatus, setPreviewStatus] = useState("");
   useLayoutEffect(() => {
     const node = canvas.current;
@@ -903,7 +919,8 @@ function LibraryAudition({ pet, receiver, receiverControl, ui }) {
       const guestSize = guestNode.offsetWidth / PET_WIDTH;
       paper = {
         start: documentAnchor(pet, { x: node.offsetLeft, y: node.offsetTop }, sourceSize, 1),
-        end: documentAnchor(receiver, { x: guestNode.offsetLeft + caught.x, y: guestNode.offsetTop + caught.y }, guestSize, -1, true),
+        end: documentAnchor(receiver, { x: guestNode.offsetLeft + caught.x, y: guestNode.offsetTop + caught.y },
+          guestSize, -1, true, caught.scale, 60),
         size: sourceSize,
       };
     }
@@ -928,21 +945,29 @@ function LibraryAudition({ pet, receiver, receiverControl, ui }) {
         if (action !== "sleep") return;
       }
       const sender = handoff && handoffSender(pet, still ? 800 : age, reveal);
-      const pose = sender ? (playback.finished ? "idle" : still ? "present" : sender.pose) : action;
+      const senderRig = handoff && !playback.finished && pet.rig?.clips["handoff-send"];
+      const { release, flight } = handoff ? documentMotion(pet) : {};
+      const pose = senderRig ? "handoff-send" : sender ? (playback.finished ? "idle" : still ? "present" : sender.pose) : action;
       player.set(pose, time);
       const accent = sender ? sender.effect : eventAccent(pet, pose, age);
       player.frame(still ? time + ({ hop: 340, greet: 380, work: 460, walk: 390 }[action] ?? 0) : time,
-        still, 1, undefined, undefined, accent);
+        still, 1, undefined, undefined, accent, senderRig ? rigHandoffTime(pet, pose, age, release, duration) : undefined);
       if (handoff) {
         const stage = handoffReceiver(pet, receiver, age, from, seat, reveal);
         guestNode.style.opacity = String(still ? 1 : stage.opacity);
         guestNode.style.transform = still ? "" : `translate(${stage.x}px,${stage.y}px) scale(${stage.scale})`;
         guestNode.style.clipPath = !still && stage.clip ? `inset(0 ${stage.clip}% 0 0)` : "";
-        guestPlayer.set(still && !playback.finished ? "present" : stage.pose ?? "idle", time);
-        guestPlayer.frame(time, still, -1, undefined, undefined, DOCUMENT_MOTION_ONLY);
-        const { release, flight } = documentMotion(pet);
+        const receiverRig = !playback.finished && receiver.rig?.clips["handoff-receive"];
+        guestPlayer.set(receiverRig ? "handoff-receive" : still && !playback.finished ? "present" : stage.pose ?? "idle", time);
+        guestPlayer.frame(time, still, -1, undefined, undefined, DOCUMENT_MOTION_ONLY, receiverRig
+          ? rigHandoffTime(receiver, "handoff-receive", age, release + flight, duration) : undefined);
         const paperAge = still && !playback.finished ? release + flight : age;
-        drawHandoffDocument(page, paper && documentFrame(pet, paperAge, paper.start, paper.end, 1, false, paper.size),
+        const guestPoint = { x: guestNode.offsetLeft + (still ? 0 : stage.x), y: guestNode.offsetTop + (still ? 0 : stage.y) };
+        const held = paper && {
+          sender: placeDocumentGrip(player.grip, { x: node.offsetLeft, y: node.offsetTop }, paper.size),
+          receiver: placeDocumentGrip(guestPlayer.grip, guestPoint, guestNode.offsetWidth / PET_WIDTH, still ? 1 : stage.scale, 60),
+        };
+        drawHandoffDocument(page, paper && documentFrame(pet, paperAge, paper.start, paper.end, 1, false, paper.size, held),
           paper?.size);
         if (!still && age >= duration) {
           playback.finished = true;
@@ -973,20 +998,21 @@ function LibraryAudition({ pet, receiver, receiverControl, ui }) {
       h("canvas", { ref: guest, hidden: true, className: "smooth-pets-audition-guest", width: PET_WIDTH, height: PET_HEIGHT }),
       h("canvas", { ref: documentProp, hidden: true, className: "smooth-pets-document", width: 88, height: 88 })),
     h("div", { className: "smooth-pets-beats", role: "group", "aria-label": "Preview an animation" },
-      previewBeats(pet).map((current) =>
+      previewBeats(pet).filter((current) => !onlyHandoff || current[0] === "delegate").map((current) =>
         h(ui.Button, { key: current[0], size: "xs", variant: "outline",
           "aria-pressed": current[0] === "delegate" ? undefined : beat === current[0],
           "data-preview-selected": beat === current[0] ? "" : undefined,
           onClick: () => { setBeat(current[0]); control.current?.(current); } },
         current[0] === "delegate" && beat === "delegate" ? "Replay handoff" : current[1])),
       beat === "delegate" && h("div", { className: "smooth-pets-handoff-target" },
-        h("span", null, "Preview receiver"), receiverControl)),
+        receiverControl ? h(host.React.Fragment, null, h("span", null, "Preview receiver"), receiverControl) :
+          h("span", null, `Preview receiver: ${receiver.name}`))),
     h("span", { className: "smooth-pets-sr-only", role: "status", "aria-atomic": true }, previewStatus));
 }
 
 function LiveLibrary({ pets, remove, ui, onChoose, selected }) {
   const library = useRef(null);
-  const signature = pets.map((pet) => pet.id).join("|");
+  const signature = pets.map((pet) => pet.revision ? `${pet.id}:${pet.revision}` : pet.id).join("|");
   useLayoutEffect(() => {
     const node = library.current;
     const players = new Map();
@@ -1056,6 +1082,9 @@ function PlacementSettings({ ui }) {
   const [message, setMessage] = useState("");
   const [importMessage, setImportMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [creatorVersion, setCreatorVersion] = useState(0);
+  const [focusAfterAttach, setFocusAfterAttach] = useState(false);
   const [audition, setAudition] = useState("");
   const [assignmentMessage, setAssignmentMessage] = useState("");
   const [destination, setDestination] = useState("default");
@@ -1064,6 +1093,13 @@ function PlacementSettings({ ui }) {
   const input = useRef(null);
   const preferences = host.storage.use("preferences", PREFS);
   const library = libraryOf(host.storage.use("library", EMPTY));
+  const job = host.storage.use(CUSTOM_JOB, null);
+  const inbox = host.storage.use(PET_INBOX, null);
+  const drafts = host.storage.use(CUSTOM_DRAFTS, null);
+  const oldDraft = host.storage.use(CUSTOM_DRAFT, null);
+  const oldPrevious = host.storage.use(CUSTOM_PREVIOUS, null);
+  const draft = drafts ? drafts.current : oldDraft;
+  const previous = drafts ? drafts.previous : oldPrevious;
   const assignments = host.storage.use("assignments", ASSIGNMENTS) ?? ASSIGNMENTS;
   const chat = host.chat?.last();
   const providers = new Map(Object.entries(PROVIDER_LABELS));
@@ -1118,6 +1154,12 @@ function PlacementSettings({ ui }) {
     card?.scrollIntoView({ block: "center" });
     card?.focus({ preventScroll: true });
   }
+  useLayoutEffect(() => {
+    if (!creating && focusAfterAttach) {
+      returnToCard();
+      setFocusAfterAttach(false);
+    }
+  }, [creating, focusAfterAttach, selectedPet.id]);
   return h("div", { className: "smooth-pets-settings", ref: settings },
     h("nav", { "aria-label": "Desk pet settings sections", className: "smooth-pets-settings-jump" },
       [["agents", "Agent pets"], ["subagents", "Subagents"], ["library", "Pet library"], ["behavior", "Behavior and placement"]]
@@ -1138,10 +1180,12 @@ function PlacementSettings({ ui }) {
         (value) => { if (value != null) change("visibleSubagents", Number(value)); }),
       "Choose 0 for one main pet. Extra subagents are counted in +N."),
       slider("subagentScale", "Subagent size", 0.4, 2, 0.05, true))),
-    section("library", "Pet library", h(ui.Section, { title: "Pet library", headerAction: h(ui.Button, {
-      size: "xs", variant: "outline", disabled: busy || library.length >= 4, onClick: () => input.current.click(),
-    }, busy ? "Importing…" : "Add desk pet") },
-      h("input", { ref: input, hidden: true, type: "file", accept: "image/png,image/webp",
+    section("library", "Pet library", h(ui.Section, { title: "Pet library", headerAction: !creating && h("div", { className: "smooth-pets-create-actions" },
+      h(ui.Button, { size: "xs", variant: "outline", disabled: busy, onClick: () => input.current.click() },
+        busy ? "Importing…" : "Import pet"),
+      h(ui.Button, { size: "xs", variant: "outline", onClick: () => setCreating(true) },
+        job || draft ? "Open pet creator" : "Pet generation prompt")) },
+      h("input", { ref: input, hidden: true, type: "file", accept: ".png,.webp,.zip,.t3pet",
         async onChange(event) {
           const control = event.currentTarget;
           const file = control.files[0];
@@ -1150,11 +1194,10 @@ function PlacementSettings({ ui }) {
           setBusy(true);
           setImportMessage("");
           try {
-            const sheet = await importSheet(file, control.ownerDocument);
-            const latest = libraryOf(host.storage.get("library", EMPTY));
-            if (latest.length >= 4) throw new Error("The local library already has four imports.");
-            await host.storage.set("library", [...latest, sheet]);
-            setImportMessage(`Imported ${sheet.name}.`);
+            const result = await importPetFile(file, control.ownerDocument);
+            await writePetDraft(result, `sheet-${globalThis.crypto.randomUUID()}`);
+            setCreating(true);
+            setImportMessage(`Review ${result.pet.name} before adding it.`);
           } catch (error) {
             setImportMessage(error.message || "Couldn’t import the sprite sheet.");
           } finally {
@@ -1163,6 +1206,26 @@ function PlacementSettings({ ui }) {
         },
       }),
       h("p", { role: "status", className: "smooth-pets-settings-message smooth-pets-import-message" }, importMessage),
+      h("div", { className: "smooth-pets-create-actions", role: "group", "aria-label": "Generated pets inbox" },
+        h(ui.Button, { size: "xs", variant: "outline", disabled: busy,
+          onClick: () => scanPetInbox().catch(() => setImportMessage("Couldn’t check the pet inbox.")) }, "Check pet inbox"),
+        ...(inbox?.pets ?? EMPTY).filter(({ file }) =>
+          !library.some((pet) => pet.id === `sheet-inbox-${file.slice(0, -6)}`)).map(({ file, name }) =>
+          h(ui.Button, { key: file, size: "xs", variant: "outline", disabled: busy, async onClick(event) {
+            const document = event.currentTarget.ownerDocument;
+            setBusy(true);
+            try {
+              const petName = await openPetInboxPack(file, document);
+              setCreatorVersion((version) => version + 1);
+              setCreating(true);
+              setImportMessage(`Review ${petName} before adding it.`);
+            } catch (error) {
+              setImportMessage(error.message || "Couldn’t open the generated pet.");
+            } finally { setBusy(false); }
+          } }, `Review ${name}`)),
+        inbox?.error && h("span", { role: "status" }, inbox.error)),
+      creating ? h(CustomPetCreator, { key: creatorVersion, ui, job, draft, previous, library, receiver, close: () => setCreating(false),
+        onAttached: (id, name) => { setAudition(id); setImportMessage(`Added ${name} to the library.`); setCreating(false); setFocusAfterAttach(true); } }) :
       h("div", { className: "smooth-pets-audition", "data-pet-section": "audition", tabIndex: -1,
         role: "group", "aria-label": `Preview ${selectedPet.name}` },
         h("div", { className: "smooth-pets-audition-heading" },
@@ -1186,9 +1249,10 @@ function PlacementSettings({ ui }) {
             }
           } }, "Assign pet")),
         h("p", { role: "status", className: "smooth-pets-assignment-message" }, assignmentMessage)),
-      h(LiveLibrary, { ui, pets, selected: selectedPet.id,
+      !creating && h(LiveLibrary, { ui, pets, selected: selectedPet.id,
         onChoose: (id) => { setAssignmentMessage(""); setAudition(id); jump("audition"); },
-        remove: (id) => save("library", libraryOf(host.storage.get("library", EMPTY)).filter((item) => item.id !== id)) }))),
+        remove: (id) => changePetLibrary((all) => all.filter((item) => item.id !== id))
+          .catch(() => setImportMessage("Couldn’t remove the pet. Try again.")) }))),
     section("behavior", "Behavior and placement", h(ui.Section, { title: "Behavior and placement" },
       ...[["hidden", "Hide pets"], ["pinned", "Pin the main pet"], ["quiet", "Quiet mode"], ["playmateEnabled", "Show an idle playmate"]].map(([key, label]) =>
         row(key, label, h(ui.Switch, { checked: checked[key], "aria-label": label, onCheckedChange: (value) => change(key, value) }))),
@@ -1210,4 +1274,5 @@ function PlacementSettings({ ui }) {
 const hasWindowSlot = host.supportsSlot?.("window.overlay");
 host.register(hasWindowSlot ? "window.overlay" : "chat.overlay", hasWindowSlot ? WindowPets : ChatPets);
 host.settings(PlacementSettings);
+startPetInbox();
 

@@ -1,0 +1,106 @@
+diff --git a/host/agent.js b/host/agent.js
+index 944330f..13a27b9 100644
+--- a/host/agent.js
++++ b/host/agent.js
+@@ -33,6 +33,15 @@ function agentProviders() {
+ 
+ const currentEnvironment = () => (typeof lastChat?.environmentId === "string" ? lastChat.environmentId : null);
+ 
++function agentEnvironment() {
++  const environmentId = currentEnvironment();
++  const presentations = bind.atoms?.t3?.environments?.presentationsAtom;
++  const target = environmentId && presentations
++    ? bind.atoms.registry.get(presentations)?.get(environmentId)?.entry?.target
++    : null;
++  return { environmentId, local: target?._tag === "PrimaryConnectionTarget" };
++}
++
+ const errorText = (e) => (typeof e === "string" ? e : typeof e?.message === "string" ? e.message : null);
+ 
+ /** T3 shell 里的时间可能是 ISO 字符串、Date 或 Effect 的 DateTime（epochMilliseconds）：统一成 ISO 字符串，认不出是 null。 */
+@@ -78,6 +87,7 @@ function useAgentThreads(all = false) {
+         running: s.runtime?.activeRunId != null,
+         lastError: errorText(s.runtime?.lastError) ?? (s.latestRun?.status === "failed" ? L("这一轮失败了", "The run failed") : null),
+         lastRunCompletedAt: s.latestRun?.completedAt ?? null,
++        latestRunStartedAt: isoTime(s.latestRun?.startedAt),
+         archived: s.archivedAt != null,
+         needs: threadNeeds(s),
+         // apiVersion 7（菜单栏这类需要更细状态的扩展用）
+@@ -166,6 +176,16 @@ async function agentSend(start, threads, projects, req) {
+   if (!provider || !provider.enabled) throw new Error(L(`harness ${instanceId ?? ""} 不可用`, `Harness ${instanceId ?? ""} is unavailable`));
+   const runtimeMode = existing ? existing.runtimeMode : req.runtimeMode;
+   if (!RUNTIME_MODES.includes(runtimeMode) || (!existing && !provider.runtimeModes.includes(runtimeMode))) throw new Error(L("运行模式无效", "Invalid runtime mode"));
++  if (req.localDestination !== undefined) {
++    const expected = req.localDestination;
++    if (!expected || !agentEnvironment().local || expected.environmentId !== environmentId ||
++        expected.instanceId !== instanceId || expected.model !== req.model ||
++        expected.runtimeMode !== runtimeMode || !["approval-required", "auto"].includes(runtimeMode) ||
++        (existing && (existing.archived || existing.model !== expected.model)) ||
++        !provider.models.some((model) => model.id === expected.model)) {
++      throw new Error(L("本机环境、模型或运行模式已更改，请重新检查", "The local environment, model or run mode changed. Review the destination and try again."));
++    }
++  }
+   const modelSelection = { instanceId, model: req.model };
+   const createdAt = new Date().toISOString();
+   const message = { messageId: crypto.randomUUID(), role: "user", text, attachments };
+@@ -203,6 +223,7 @@ function agentApi(rec, life) {
+   };
+   return {
+     providers: () => (need(), agentProviders()),
++    environment: () => (need(), agentEnvironment()),
+     useThreads: (opts) => (need(), useAgentThreads(opts?.allEnvironments === true)),
+     useProjects: (opts) => (need(), useAgentProjects(opts?.allEnvironments === true)),
+     /** apiVersion 7：hook，T3 用量页的数据（usage.js）。 */
+diff --git a/tests/agent-tests.cjs b/tests/agent-tests.cjs
+index 48fc526..fc15189 100644
+--- a/tests/agent-tests.cjs
++++ b/tests/agent-tests.cjs
+@@ -9,12 +9,16 @@ const serverMain = require("../host/server-main.cjs");
+ const tmp = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+ 
+ /** 单独求值 agent.js：宿主里它和 core.js 等拼在同一个函数里，这里把用到的外部名字换成桩。 */
+-function loadAgent({ chat, threads = [], projects = [], bridge = null } = {}) {
++function loadAgent({ chat, threads = [], projects = [], bridge = null, presentations = new Map() } = {}) {
+   const src = fs.readFileSync(path.join(__dirname, "..", "host", "agent.js"), "utf8");
+   const subscribed = [];
+   const React = { useMemo: (fn) => fn(), useRef: (v) => ({ current: v }), useCallback: (fn) => fn, useSyncExternalStore: (sub, get) => (subscribed.push(sub), get()) };
+   const sent = [];
+   const bind = {
++    atoms: {
++      registry: { get: () => presentations },
++      t3: { environments: { presentationsAtom: {} } },
++    },
+     agent: {
+       commands: { startTurn: "startTurn" },
+       useCommand: (atom) => async (args) => (sent.push({ atom, ...args }), bind.agent.reply ?? { _tag: "Success" }),
+@@ -42,6 +46,30 @@ const rec = (permissions) => ({ manifest: { id: "desk-pets", permissions } });
+ const alive = () => ({ alive: true });
+ 
+ module.exports = (test) => {
++  test("host.agent local file jobs check the environment, model and mode at dispatch", async () => {
++    const environmentId = chat.environmentId;
++    const presentations = new Map([[environmentId, { entry: { target: { _tag: "RemoteConnectionTarget" } } }]]);
++    const thread = { id: "existing", environmentId, providerInstanceId: "codex", runtimeMode: "approval-required",
++      modelSelection: { model: "gpt-6.2-sol" }, latestRun: { startedAt: 1000, completedAt: 1200 } };
++    const { agentApi, sent } = loadAgent({ chat, presentations, threads: [thread] });
++    const agent = agentApi(rec(["agent"]), alive());
++    const expected = { environmentId, instanceId: "codex", model: "gpt-6.2-sol", runtimeMode: "approval-required" };
++    const req = { target: { threadId: thread.id }, text: "Write the artwork", model: expected.model, localDestination: expected };
++    assert.deepEqual(agent.environment(), { environmentId, local: false });
++    await assert.rejects(agent.useSend()(req));
++    presentations.get(environmentId).entry.target._tag = "PrimaryConnectionTarget";
++    assert.deepEqual(agent.environment(), { environmentId, local: true });
++    assert.equal(agent.useThreads()[0].latestRunStartedAt, "1970-01-01T00:00:01.000Z");
++    await assert.rejects(agent.useSend()({ ...req, localDestination: { ...expected, runtimeMode: "auto" } }));
++    thread.modelSelection.model = "changed";
++    await assert.rejects(agent.useSend()(req));
++    assert.equal(sent.length, 0);
++    thread.modelSelection.model = expected.model;
++    await agent.useSend()(req);
++    assert.equal(sent.length, 1);
++    assert.equal(sent[0].input.modelSelection.model, expected.model);
++  });
++
+   test("输出目录：只读扩展自己目录里的普通文件", () => {
+     const base = tmp("t3x-out-");
+     try {

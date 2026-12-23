@@ -111,7 +111,15 @@ function handoffRoute(sender, receiver, parent, parentSize, seat, size, layout) 
   return { from: reveal ? opening : enterNearby ? nearby : seat, reveal, stationary: !reveal && !enterNearby };
 }
 
-function documentAnchor(pet, point, size, face, receiving = false) {
+function placeDocumentGrip(grip, point, size, stageScale = 1, centerX = 61.5) {
+  if (!grip) return null;
+  return { x: point.x + (centerX + (grip.x - centerX) * stageScale) * size,
+    y: point.y + (88 + (grip.y - 88) * stageScale) * size };
+}
+
+function documentAnchor(pet, point, size, face, receiving = false, stageScale = 1, centerX = 61.5) {
+  const grip = pet.rig && rigDocumentAnchor(pet, receiving ? "handoff-receive" : "handoff-send", face);
+  if (grip) return placeDocumentGrip(grip, point, size, stageScale, centerX);
   const [motif, , , , reach] = handoffProfile(pet);
   const y = { pouch: 70, wake: 78, ribbon: 55, door: 54, triad: 52, stack: 61 }[motif] ?? 64;
   const card = pet.id === "archive-codex" && !receiving ? taskCardBeat(handoffProfile(pet)[3]) : null;
@@ -131,7 +139,7 @@ function documentMotion(pet) {
   return { motif, accent, release, reach, curve, turn, stock, flight: water ? 410 : precise ? 300 : 350 };
 }
 
-function documentFrame(pet, age, from, to, face, split = false, size = 1) {
+function documentFrame(pet, age, from, to, face, split = false, size = 1, held) {
   const theme = documentMotion(pet);
   const { release, flight, turn, curve } = theme;
   const catchAt = release + flight;
@@ -146,14 +154,15 @@ function documentFrame(pet, age, from, to, face, split = false, size = 1) {
   const hold = Math.sin(windup * Math.PI);
   const senderX = from.x - face * hold * (theme.reach / 4) * size;
   const senderY = from.y + hold * 6 * size;
-  const receiverY = to.y + catchEase * 6 * size;
+  const receiverY = to.y + (held?.receiver ? 0 : catchEase * 6 * size);
   if (split && t > 0 && t < 0.72) {
     if (t >= 0.3) return null;
     return { ...theme, x: from.x, y: from.y - 3 * t * size, angle: swish, bend: arc,
       opacity: 1 - motionEase(t / 0.3) };
   }
-  const x = split && t > 0 ? to.x : senderX + (to.x - from.x) * travel;
-  const y = split && t > 0 ? receiverY : senderY + (receiverY - from.y) * travel - curve * arc * size;
+  const hand = age <= release ? held?.sender : age >= catchAt || (split && t >= 0.72) ? held?.receiver : null;
+  const x = hand?.x ?? (split && t > 0 ? to.x : senderX + (to.x - from.x) * travel);
+  const y = hand?.y ?? (split && t > 0 ? receiverY : senderY + (receiverY - from.y) * travel - curve * arc * size);
   const show = motionEase(age / 100);
   const stow = 1 - motionEase((age - catchAt - 120) / 140);
   return {

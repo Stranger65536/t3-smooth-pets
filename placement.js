@@ -3,6 +3,7 @@
 const DEFAULT_HOME = Object.freeze({ x: 0.87, y: 0.94 });
 const clampHome = (value) => Math.min(1, Math.max(0, value));
 const BODY = { left: 24, top: 12, right: 99, bottom: 88 };
+const RIG_BODY = { left: 0, top: 0, right: 120, bottom: 100 };
 const PET_GROUND = 90;
 const COMPOSER = "[data-chat-composer-main-surface], [data-chat-composer-surface]";
 const DRAG_THRESHOLD = 5;
@@ -23,11 +24,11 @@ function homePoint(home, bounds) {
 
 function composerPerch(home, layout) {
   if (!layout.composer || home?.x !== DEFAULT_HOME.x || home?.y !== DEFAULT_HOME.y) return null;
-  const scale = layout.body.bottom / BODY.bottom;
+  const scale = layout.body.right / (layout.rig ? RIG_BODY.right : BODY.right);
   const { left, right, top } = layout.composer;
   const minimum = Math.max(layout.bounds.left, left);
   const maximum = Math.min(layout.bounds.right, right - PET_WIDTH * scale);
-  const y = top - PET_GROUND * scale;
+  const y = top - (layout.rig ? RIG_BODY.bottom : PET_GROUND) * scale;
   return minimum <= maximum && y >= layout.bounds.top && y <= layout.bounds.bottom
     ? { left: minimum, right: maximum, y } : null;
 }
@@ -105,18 +106,21 @@ function clearSegment(from, to, layout) {
   });
 }
 
-function layoutAtScale(layout, scale) {
+function layoutAtScale(layout, scale, pet) {
   const { left, top, right, bottom } = layout.area;
   const width = PET_WIDTH * scale, height = PET_HEIGHT * scale;
+  const rig = Boolean(pet?.rig);
+  const envelope = rig ? RIG_BODY : BODY;
   return {
     ...layout,
+    rig,
     bounds: { left, top, right: Math.max(left, right - width), bottom: Math.max(top, bottom - height) },
-    body: { left: BODY.left * scale, top: BODY.top * scale, right: BODY.right * scale, bottom: BODY.bottom * scale },
+    body: { left: envelope.left * scale, top: envelope.top * scale, right: envelope.right * scale, bottom: envelope.bottom * scale },
     unavailable: layout.modal || right - left < width || bottom - top < height,
   };
 }
 
-function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, readScale) {
+function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, readScale, readPet) {
   const document = element.ownerDocument;
   const view = document.defaultView;
   const listeners = new AbortController();
@@ -162,7 +166,7 @@ function bindPlacement(element, readHome, saveHome, onLayout, menuOpen, hidden, 
     for (const node of protectedNodes) if (!visibleControls.has(node)) controlSizes.unobserve(node);
     for (const node of visibleControls) if (!protectedNodes.has(node)) controlSizes.observe(node);
     protectedNodes = visibleControls;
-    return layoutAtScale({ area: { left, top, right, bottom }, obstacles, modal, composer }, readScale());
+    return layoutAtScale({ area: { left, top, right, bottom }, obstacles, modal, composer }, readScale(), readPet?.());
   }
 
   function paint(point) {

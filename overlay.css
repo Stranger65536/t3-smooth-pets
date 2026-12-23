@@ -149,6 +149,77 @@ canvas:is([data-pet-art="extra-codex-null-signal"], [data-pet-art="archive-copil
   gap: 24px;
 }
 
+.smooth-pets-creator {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+
+.smooth-pets-creator :is(p, h3, h4) {
+  margin: 0;
+}
+
+.smooth-pets-create-review > p {
+  text-wrap: pretty;
+}
+
+.smooth-pets-create-actions,
+.smooth-pets-create-run details[open] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: end;
+}
+
+.smooth-pets-create-field,
+.smooth-pets-create-run,
+.smooth-pets-create-review {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.smooth-pets-create-field :is(input, textarea, select) {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 9px;
+  color: var(--foreground);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.smooth-pets-create-field :is(input, textarea, select):focus-visible,
+.smooth-pets-reference:focus-visible {
+  outline: 2px solid var(--ring, currentColor);
+  outline-offset: 2px;
+}
+
+.smooth-pets-create-run p {
+  color: var(--muted-foreground);
+}
+
+.smooth-pets-creator-message:empty {
+  position: absolute;
+}
+
+.smooth-pets-reference {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.smooth-pets-reference img {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
 .smooth-pets-settings-jump,
 .smooth-pets-beats,
 .smooth-pets-audition-assignment {
