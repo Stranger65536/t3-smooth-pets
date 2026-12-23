@@ -997,22 +997,33 @@ function LibraryAudition({ pet, receiver, receiverControl, onlyHandoff = false, 
       clock.redraw();
     };
     clock.setStill(true);
-    if (beat === "delegate") control.current(previewBeats(pet).at(-1));
+    if (beat === "delegate") control.current(previewBeats(pet).find(([action]) => action === "delegate"));
     else clock.redraw();
     return () => { control.current = null; observer.disconnect(); clock.dispose(); };
   }, [pet, receiver]);
+  const beats = previewBeats(pet);
+  const compact = !onlyHandoff && pet.rig?.version === 2;
+  const shortcuts = ["walk", "greet", "delegate"];
+  const extra = compact ? beats.filter(([action]) => !shortcuts.includes(action)) : EMPTY;
+  const selectedExtra = extra.find(([action]) => action === beat);
+  const play = (motion) => { setBeat(motion[0]); control.current?.(motion); };
   return h(host.React.Fragment, null,
     h("span", { className: "smooth-pets-audition-art", "aria-hidden": true },
       h("canvas", { ref: canvas, width: PET_WIDTH, height: PET_HEIGHT }),
       h("canvas", { ref: guest, hidden: true, className: "smooth-pets-audition-guest", width: PET_WIDTH, height: PET_HEIGHT }),
       h("canvas", { ref: documentProp, hidden: true, className: "smooth-pets-document", width: 88, height: 88 })),
     h("div", { className: "smooth-pets-beats", role: "group", "aria-label": "Preview an animation" },
-      previewBeats(pet).filter((current) => !onlyHandoff || current[0] === "delegate").map((current) =>
+      beats.filter(([action]) => onlyHandoff ? action === "delegate" : !compact || shortcuts.includes(action)).map((current) =>
         h(ui.Button, { key: current[0], size: "xs", variant: "outline",
           "aria-pressed": current[0] === "delegate" ? undefined : beat === current[0],
           "data-preview-selected": beat === current[0] ? "" : undefined,
-          onClick: () => { setBeat(current[0]); control.current?.(current); } },
+          onClick: () => play(current) },
         current[0] === "delegate" && beat === "delegate" ? "Replay handoff" : current[1])),
+      compact && h("div", { className: "smooth-pets-create-actions" },
+        petSelect("More animations", selectedExtra?.[0] ?? "",
+          [["", "Choose an animation"], ...extra.map(([action, label]) => [action, label])],
+          (value) => { if (value) play(extra.find(([action]) => action === value)); }),
+        selectedExtra && h(ui.Button, { size: "xs", variant: "outline", onClick: () => play(selectedExtra) }, "Replay")),
       beat === "delegate" && h("div", { className: "smooth-pets-handoff-target" },
         receiverControl ? h(host.React.Fragment, null, h("span", null, "Preview receiver"), receiverControl) :
           h("span", null, `Preview receiver: ${receiver.name}`))),
@@ -1094,12 +1105,18 @@ function PlacementSettings({ ui }) {
   const [creating, setCreating] = useState(false);
   const [creatorVersion, setCreatorVersion] = useState(0);
   const [focusAfterAttach, setFocusAfterAttach] = useState(false);
+  const [focusCreatorOpener, setFocusCreatorOpener] = useState(false);
+  const [checkingInbox, setCheckingInbox] = useState(false);
+  const [inboxMessage, setInboxMessage] = useState("");
   const [audition, setAudition] = useState("");
   const [assignmentMessage, setAssignmentMessage] = useState("");
   const [destination, setDestination] = useState("default");
   const [handoffGuest, setHandoffGuest] = useState("");
   const settings = useRef(null);
   const input = useRef(null);
+  const creatorOpener = useRef(null);
+  const formMemory = useRef(null);
+  const inboxCheck = useRef(false);
   const preferences = host.storage.use("preferences", PREFS);
   const library = libraryOf(host.storage.use("library", EMPTY));
   const job = host.storage.use(CUSTOM_JOB, null);
@@ -1163,12 +1180,59 @@ function PlacementSettings({ ui }) {
     card?.scrollIntoView({ block: "center" });
     card?.focus({ preventScroll: true });
   }
+  const pendingPets = (inbox?.pets ?? EMPTY).filter(({ file }) =>
+    !library.some((pet) => pet.id === `sheet-inbox-${file.slice(0, -6)}`));
+  async function checkInbox() {
+    if (inboxCheck.current) return;
+    inboxCheck.current = true;
+    setCheckingInbox(true);
+    setInboxMessage("Checking the pet inbox…");
+    try {
+      await scanPetInbox();
+      const result = host.storage.get(PET_INBOX, null);
+      const count = result?.pets.filter(({ file }) =>
+        !library.some((pet) => pet.id === `sheet-inbox-${file.slice(0, -6)}`)).length ?? 0;
+      setInboxMessage(result?.error ? "" : count ? `${count} ${count === 1 ? "pet ready" : "pets ready"} to review.` : "No pets ready to review.");
+    } catch { setInboxMessage("Couldn’t check the pet inbox. Try again or import the pack."); }
+    finally { inboxCheck.current = false; setCheckingInbox(false); }
+  }
+  const inboxPanel = (importButton, creatorBusy = false) => h("section", { className: "smooth-pets-inbox", "aria-label": "Generated pets" },
+    h("div", { className: "smooth-pets-inbox-header" },
+      h("div", null, h("strong", null, "Generated pets"),
+        h("p", { className: "smooth-pets-creator-help" }, pendingPets.length ?
+          "Review a result before adding it." :
+          "Local results appear here. You can also import a downloaded pet pack.")),
+      h("div", { className: "smooth-pets-create-actions" }, importButton,
+        h(ui.Button, { size: "xs", variant: "outline", disabled: busy || creatorBusy || checkingInbox, onClick: checkInbox },
+          checkingInbox ? "Checking…" : "Check pet inbox"))),
+    h("p", { role: "status", "aria-atomic": true, className: "smooth-pets-inbox-status" }, inboxMessage || inbox?.error),
+    pendingPets.length > 0 && h("ul", { className: "smooth-pets-inbox-list" }, pendingPets.map(({ file, name }) =>
+      h("li", { key: file },
+        h(ui.Button, { size: "xs", variant: "outline", disabled: busy || creatorBusy, async onClick(event) {
+          const document = event.currentTarget.ownerDocument;
+          setBusy(true);
+          setInboxMessage(`Opening ${name}…`);
+          try {
+            const petName = await openPetInboxPack(file, document);
+            setCreatorVersion((version) => version + 1);
+            setCreating(true);
+            setInboxMessage("");
+            setImportMessage(`Review ${petName} before adding it.`);
+          } catch (error) { setInboxMessage(error.message || "Couldn’t open the generated pet. Try importing the pack."); }
+          finally { setBusy(false); }
+        } }, `Review ${name}`)))));
   useLayoutEffect(() => {
     if (!creating && focusAfterAttach) {
       returnToCard();
       setFocusAfterAttach(false);
     }
   }, [creating, focusAfterAttach, selectedPet.id]);
+  useLayoutEffect(() => {
+    if (!creating && focusCreatorOpener) {
+      creatorOpener.current?.focus();
+      setFocusCreatorOpener(false);
+    }
+  }, [creating, focusCreatorOpener]);
   return h("div", { className: "smooth-pets-settings", ref: settings },
     h("nav", { "aria-label": "Desk pet settings sections", className: "smooth-pets-settings-jump" },
       [["agents", "Agent pets"], ["subagents", "Subagents"], ["library", "Pet library"], ["behavior", "Behavior and placement"]]
@@ -1190,9 +1254,7 @@ function PlacementSettings({ ui }) {
       "Choose 0 for one main pet. Extra subagents are counted in +N."),
       slider("subagentScale", "Subagent size", 0.4, 2, 0.05, true))),
     section("library", "Pet library", h(ui.Section, { title: "Pet library", headerAction: !creating && h("div", { className: "smooth-pets-create-actions" },
-      h(ui.Button, { size: "xs", variant: "outline", disabled: busy, onClick: () => input.current.click() },
-        busy ? "Importing…" : "Import pet"),
-      h(ui.Button, { size: "xs", variant: "outline", onClick: () => setCreating(true) },
+      h(ui.Button, { ref: creatorOpener, size: "xs", variant: "outline", onClick: () => setCreating(true) },
         job || draft ? "Open pet creator" : "Pet generation prompt")) },
       h("input", { ref: input, hidden: true, type: "file", accept: ".png,.webp,.zip,.t3pet",
         async onChange(event) {
@@ -1215,25 +1277,10 @@ function PlacementSettings({ ui }) {
         },
       }),
       h("p", { role: "status", className: "smooth-pets-settings-message smooth-pets-import-message" }, importMessage),
-      h("div", { className: "smooth-pets-create-actions", role: "group", "aria-label": "Generated pets inbox" },
-        h(ui.Button, { size: "xs", variant: "outline", disabled: busy,
-          onClick: () => scanPetInbox().catch(() => setImportMessage("Couldn’t check the pet inbox.")) }, "Check pet inbox"),
-        ...(inbox?.pets ?? EMPTY).filter(({ file }) =>
-          !library.some((pet) => pet.id === `sheet-inbox-${file.slice(0, -6)}`)).map(({ file, name }) =>
-          h(ui.Button, { key: file, size: "xs", variant: "outline", disabled: busy, async onClick(event) {
-            const document = event.currentTarget.ownerDocument;
-            setBusy(true);
-            try {
-              const petName = await openPetInboxPack(file, document);
-              setCreatorVersion((version) => version + 1);
-              setCreating(true);
-              setImportMessage(`Review ${petName} before adding it.`);
-            } catch (error) {
-              setImportMessage(error.message || "Couldn’t open the generated pet.");
-            } finally { setBusy(false); }
-          } }, `Review ${name}`)),
-        inbox?.error && h("span", { role: "status" }, inbox.error)),
-      creating ? h(CustomPetCreator, { key: creatorVersion, ui, job, draft, previous, library, receiver, close: () => setCreating(false),
+      !creating && inboxPanel(h(ui.Button, { size: "xs", variant: "outline", disabled: busy,
+        onClick: () => input.current.click() }, busy ? "Importing…" : "Import pet pack")),
+      creating ? h(CustomPetCreator, { key: creatorVersion, ui, job, draft, previous, library, receiver, inbox: inboxPanel, formMemory,
+        close: () => { setFocusCreatorOpener(true); setCreating(false); },
         onAttached: (id, name) => { setAudition(id); setImportMessage(`Added ${name} to the library.`); setCreating(false); setFocusAfterAttach(true); } }) :
       h("div", { className: "smooth-pets-audition", "data-pet-section": "audition", tabIndex: -1,
         role: "group", "aria-label": `Preview ${selectedPet.name}` },

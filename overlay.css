@@ -151,8 +151,103 @@ canvas:is([data-pet-art="extra-codex-null-signal"], [data-pet-art="archive-copil
 
 .smooth-pets-creator {
   display: grid;
+  gap: 16px;
+  padding: 16px;
+  min-width: 0;
+}
+
+.smooth-pets-creator-heading,
+.smooth-pets-inbox-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.smooth-pets-creator-heading h3 {
+  font-size: 1.125em;
+  font-weight: 600;
+}
+
+.smooth-pets-prompt-form {
+  display: grid;
   gap: 12px;
-  padding: 14px;
+  min-width: 0;
+  max-inline-size: 44rem;
+  container-type: inline-size;
+}
+
+.smooth-pets-prompt-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .72fr);
+  gap: 12px;
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.smooth-pets-prompt-description {
+  grid-column: 1 / -1;
+}
+
+.smooth-pets-creator-help {
+  max-inline-size: 66ch;
+  color: var(--muted-foreground);
+  text-wrap: pretty;
+}
+
+.smooth-pets-prompt-output > summary {
+  cursor: pointer;
+  display: list-item;
+  align-content: center;
+  min-block-size: 44px;
+}
+
+.smooth-pets-inbox {
+  margin-inline: 16px;
+  padding-block: 12px;
+  border-block-start: 1px solid var(--border);
+  min-width: 0;
+}
+
+.smooth-pets-creator > .smooth-pets-inbox {
+  margin-inline: 0;
+}
+
+.smooth-pets-inbox :is(p, ul) {
+  margin: 0;
+}
+
+.smooth-pets-inbox-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  padding: 8px 0 0;
+}
+
+.smooth-pets-inbox-status:empty {
+  position: absolute;
+}
+
+:is(.smooth-pets-creator, .smooth-pets-inbox) :is(button, input:not([type=file]), select) {
+  min-block-size: 44px;
+}
+
+:is(.smooth-pets-creator, .smooth-pets-inbox) button {
+  max-inline-size: 100%;
+  block-size: auto;
+  padding: 6px 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 420px) {
+  .smooth-pets-prompt-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .smooth-pets-creator :is(p, h3, h4) {
@@ -185,8 +280,13 @@ canvas:is([data-pet-art="extra-codex-null-signal"], [data-pet-art="archive-copil
   padding: 6px 9px;
   color: var(--foreground);
   background: var(--background);
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--foreground) 42%, var(--background));
   border-radius: 8px;
+}
+
+.smooth-pets-create-field :is(input, textarea)::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
 }
 
 .smooth-pets-create-field :is(input, textarea, select):focus-visible,

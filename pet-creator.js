@@ -44,7 +44,9 @@ function scanPetInbox() {
       snapshot = { pets: index ? parsePetInbox(new Uint8Array(index.bytes)) : [], error: "" };
     } catch (error) {
       snapshot = { pets: host.storage.get(PET_INBOX, null)?.pets ?? [],
-        error: error instanceof PetPackError ? error.message : "The local pet inbox is unavailable. You can still import a downloaded pack." };
+        error: error instanceof PetPackError
+          ? "The inbox list is invalid. Ask your model to repair inbox/index.json, or import the pet pack directly."
+          : "The local pet inbox is unavailable. You can still import a downloaded pack." };
     }
     if (JSON.stringify(snapshot) !== JSON.stringify(host.storage.get(PET_INBOX, null))) {
       await host.storage.set(PET_INBOX, snapshot);
@@ -182,7 +184,7 @@ function petCreatorBrief(brief, directory = "", filename = "") {
       `If you have access to this desktop, save the finished archive as ${filename} in ${JSON.stringify(directory)}. Do not modify the project.`,
       `After the archive is complete, update index.json in that directory. Use {"version":1,"pets":[{"file":${JSON.stringify(filename)},"name":${JSON.stringify(brief.name)}}]}. Preserve existing entries, add this file only once, keep the latest 40 entries, and replace the index with the completed JSON as the final step.`,
     ] : directory ? [`Write the three unpacked files into ${JSON.stringify(directory)}, with pet.json written last so T3EX can pick them up. Do not modify the project.`] : []),
-    "If you cannot write to the local inbox, return the .t3pet as a downloadable attachment for Import pet.",
+    "If you cannot write to the local inbox, return the .t3pet as a downloadable attachment for Import pet pack.",
   ].join("\n");
 }
 
@@ -407,19 +409,22 @@ function PetOutputWatcher({ job, container, onMessage }) {
   return null;
 }
 
-function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttached, close }) {
+function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttached, close, formMemory, inbox }) {
   const container = useRef(null), fileInput = useRef(null), referenceInput = useRef(null), pending = useRef(false);
   const sending = useRef(false);
   const heading = useRef(null), reviewHeading = useRef(null);
-  const [name, setName] = useState(job?.name ?? "");
-  const [description, setDescription] = useState(job?.description ?? "");
-  const [style, setStyle] = useState(job?.style ?? "smooth");
+  const [name, setName] = useState(formMemory.current?.name ?? job?.name ?? "");
+  const [description, setDescription] = useState(formMemory.current?.description ?? job?.description ?? "");
+  const [style, setStyle] = useState(formMemory.current?.style ?? job?.style ?? "smooth");
   const [refs, setRefs] = useState(EMPTY);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [showPrevious, setShowPrevious] = useState(false);
   const [replacement, setReplacement] = useState("");
   const [briefText, setBriefText] = useState("");
+  const [copying, setCopying] = useState(false);
+  const [copyFallback, setCopyFallback] = useState(false);
+  const copyingRef = useRef(false);
   const [revising, setRevising] = useState(false);
   const [correcting, setCorrecting] = useState(false);
   const [processingReferences, setProcessingReferences] = useState(false);
@@ -434,6 +439,9 @@ function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttac
     previewPet.current = { draft: current, pet: current ? { ...current.pet, id: current.id } : null };
   }
   const active = ["sending", "running", "check"].includes(job?.state);
+  const full = library.length >= CUSTOM_LIMIT && !library.some((pet) => pet.id === current?.id);
+  const editing = !current || revising;
+  useLayoutEffect(() => { formMemory.current = { name, description, style }; }, [formMemory, name, description, style]);
   useLayoutEffect(() => {
     const target = reviewHeading.current ?? heading.current;
     const nav = container.current?.closest(".smooth-pets-settings")?.querySelector("nav");
@@ -471,8 +479,12 @@ function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttac
   }
 
   async function copyBrief() {
+    if (!brief.name || copyingRef.current || processingReferences || busy) return;
+    copyingRef.current = true;
+    setCopying(true);
+    setCopyFallback(false);
+    setMessage("");
     try {
-      assertPetBrief(brief);
       let directory;
       try { directory = await host.outputs?.dir(); } catch { /* Downloadable pack fallback. */ }
       const file = directory ? `${globalThis.crypto.randomUUID()}.t3pet` : "";
@@ -483,8 +495,12 @@ function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttac
         if (typeof host.system?.copy === "function") await host.system.copy(text);
         else await container.current.ownerDocument.defaultView.navigator.clipboard.writeText(text);
         setMessage("Prompt copied. Paste it into your model and attach your reference images there.");
-      } catch { setMessage("Select and copy the prompt below, then attach your images in the model's chat."); }
+      } catch {
+        setCopyFallback(true);
+        setMessage("Clipboard unavailable. Select and copy the prompt, then attach your images in the model's chat.");
+      }
     } catch (error) { setMessage(error.message); }
+    finally { copyingRef.current = false; setCopying(false); }
   }
 
   async function commit(spriteOnly) {
@@ -529,7 +545,7 @@ function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttac
   }
 
   async function newDraft() {
-    if (pending.current || sending.current || processingReferences || active) return;
+    if (pending.current || sending.current || copyingRef.current || processingReferences || active) return;
     pending.current = true;
     setBusy(true);
     try {
@@ -577,22 +593,35 @@ function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttac
 
   return h("div", { ref: container, className: "smooth-pets-creator", role: "group", "aria-label": "Generate or import a pet" },
     available && job?.state === "running" && h(PetOutputWatcher, { job, container, onMessage: setMessage }),
-    h("div", { className: "smooth-pets-audition-heading" }, h("h3", { ref: heading, tabIndex: -1 }, "Pet generation prompt"),
+    h("div", { className: "smooth-pets-creator-heading" }, h("h3", { ref: heading, tabIndex: -1 },
+      editing ? "Create a pet" : "Review pet"),
       h("div", { className: "smooth-pets-create-actions" },
-        (draft || job) && !active && h(ui.Button, { size: "xs", variant: "outline", disabled: busy || processingReferences, onClick: newDraft },
+        (draft || job) && !active && h(ui.Button, { size: "xs", variant: "outline", disabled: busy || copying || processingReferences, onClick: newDraft },
           job?.result ? "Discard result and start over" : job?.state === "paused" ? "Abandon generation and start over" : "New draft"),
         !draft && previous && !showPrevious && h(ui.Button, { size: "xs", variant: "outline", onClick: () => setShowPrevious(true) }, "Preview previous draft"),
-        h(ui.Button, { size: "xs", variant: "outline", onClick: close }, "Back to library"))),
-    h("p", null, `${library.length} of ${CUSTOM_LIMIT} custom slots used. You can preview or export a draft when the library is full.`),
-    h("p", null, "Paste the prompt into your model’s chat and attach any reference images there. Local agents can leave the result in the pet inbox. You can also import a downloaded pack."),
-    (!current || revising) && h(host.React.Fragment, null,
-      h("label", { className: "smooth-pets-create-field" }, "Name",
-        h("input", { value: name, maxLength: 48, onChange: (e) => setName(e.target.value) })),
-      h("label", { className: "smooth-pets-create-field" }, revising ? "What should change?" : "Describe your pet",
-        h("textarea", { value: description, maxLength: 2000, rows: 3, onChange: (e) => setDescription(e.target.value) })),
-      h("div", { className: "smooth-pets-create-actions" },
-        petSelect("Style", style, [["smooth", "Smooth illustration"], ["pixel", "Pixel art"]], setStyle)),
-      h("div", null, h("strong", null, "Reference images"),
+        h(ui.Button, { size: "xs", variant: "outline", disabled: copying, onClick: close }, "Back to library"))),
+    editing && h(host.React.Fragment, null,
+      h("form", { className: "smooth-pets-prompt-form", onSubmit: (event) => { event.preventDefault(); copyBrief(); } },
+        h("fieldset", { className: "smooth-pets-prompt-fields", disabled: copying, "aria-label": "Pet details" },
+          h("label", { className: "smooth-pets-create-field" }, "Pet name (required)",
+            h("input", { value: name, required: true, maxLength: 48, placeholder: "e.g. Pepper",
+              onChange: (e) => { setName(e.target.value); setBriefText(""); } })),
+          petSelect("Art style", style, [["smooth", "Smooth illustration"], ["pixel", "Pixel art"]],
+            (value) => { setStyle(value); setBriefText(""); }),
+          h("label", { className: "smooth-pets-create-field smooth-pets-prompt-description" },
+            revising ? "What should change? (optional)" : "Describe your pet (optional)",
+            h("textarea", { value: description, maxLength: 2000, rows: 3,
+              placeholder: "e.g. A corgi with short legs who greets people with a little bow",
+              onChange: (e) => { setDescription(e.target.value); setBriefText(""); } }))),
+        h("p", { className: "smooth-pets-creator-help" }, "Paste into your model’s chat. Add reference images there."),
+        h("div", { className: "smooth-pets-create-actions" },
+          h(ui.Button, { size: "sm", type: "submit", disabled: !brief.name || copying || processingReferences || busy },
+            copying ? "Copying…" : "Copy refined prompt for pet generation")),
+        briefText && h("details", { className: "smooth-pets-prompt-output", open: copyFallback || undefined },
+          h("summary", null, "View or copy the prompt"),
+          h("label", { className: "smooth-pets-create-field" }, "Refined generation prompt",
+            h("textarea", { value: briefText, rows: 4, readOnly: true, onFocus: (event) => event.currentTarget.select() })))),
+      available && h("div", null, h("strong", null, "Reference images for direct generation"),
         h("p", null, "Optional. Up to four PNG, JPEG or WebP files, 4 MiB each."),
         h("div", { className: "smooth-pets-create-actions" }, refs.map((ref, i) =>
           h("button", { key: i, type: "button", className: "smooth-pets-reference", "aria-label": `Remove ${ref.name}`,
@@ -638,13 +667,7 @@ function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttac
             job.state === "paused" ? "Resume watching" : "Check output"),
         ["running", "check", "sending"].includes(job.state) &&
           h(ui.Button, { size: "xs", variant: "outline", onClick: () => changeWatch("paused") }, "Stop watching"))),
-    h("div", { className: "smooth-pets-create-actions" },
-      h(ui.Button, { size: "sm", onClick: copyBrief }, "Copy refined prompt for pet generation"),
-      h(ui.Button, { size: "xs", variant: "outline", disabled: busy, onClick: () => fileInput.current.click() }, "Import result")),
-    h("input", { ref: fileInput, type: "file", accept: ".png,.webp,.t3pet,.zip", hidden: true, onChange: loadResult }),
-    briefText && h("label", { className: "smooth-pets-create-field" }, "Refined generation prompt",
-      h("textarea", { value: briefText, rows: 4, readOnly: true })),
-    h("p", { role: "status", className: "smooth-pets-creator-message" }, message),
+    h("p", { role: "status", "aria-atomic": true, className: "smooth-pets-creator-message" }, message),
     current && h("div", { className: "smooth-pets-create-review" },
       h("h4", { ref: reviewHeading, tabIndex: -1 }, `${current.pet.name} · ${showPrevious ? "Previous draft" : "Current draft"}`),
       h("p", null, current.pet.rig?.version === 2 ? `Native animation · ${Object.keys(current.pet.rig.clips).length} authored clips` :
@@ -657,14 +680,23 @@ function CustomPetCreator({ ui, job, draft, previous, library, receiver, onAttac
         : h(LibraryAudition, { key: current.id, pet: previewPet.current.pet, receiver, ui }),
       current.warning && h("p", { role: "status" }, current.warning),
       current.exportWarning && h("p", null, `Portable pack unavailable. ${current.exportWarning}`),
-      petSelect("Attach to library", replacement, [["", "Add as a new pet"], ...library.map((pet) => [pet.id, `Replace artwork for ${pet.name}`])], setReplacement),
+      full && h("p", null, "Your custom pet library is full. Choose a pet to replace, or export this draft."),
+      petSelect("Attach to library", replacement, [["", full ? "Choose a pet to replace" : "Add as a new pet"],
+        ...library.map((pet) => [pet.id, `Replace artwork for ${pet.name}`])], setReplacement),
       replacement && h("p", null, "The selected pet’s assignments and saved home are kept."),
       h("div", { className: "smooth-pets-create-actions" },
-        h(ui.Button, { size: "sm", disabled: busy, onClick: () => commit(Boolean(current.warning)) },
+        h(ui.Button, { size: "sm", disabled: busy || (full && !replacement), onClick: () => commit(Boolean(current.warning)) },
           current.warning ? "Use sprite sheet instead" : replacement ? "Replace artwork" : "Add to library"),
         !current.exportWarning && h(ui.Button, { size: "xs", variant: "outline", onClick: () => exportDraft() }, "Export pet pack"),
         !current.pet.manifest && h(ui.Button, { size: "xs", variant: "outline", onClick: () => exportDraft(true) }, "Download original sheet"),
         previous && h(ui.Button, { size: "xs", variant: "outline", onClick: () => setShowPrevious(!showPrevious) },
           showPrevious ? "Preview current draft" : "Preview previous draft"),
-        !revising && h(ui.Button, { size: "xs", variant: "outline", onClick: () => setRevising(true) }, "Revise"))));
+        !revising && h(ui.Button, { size: "xs", variant: "outline", onClick: () => {
+          setName(current.pet.name);
+          setBriefText("");
+          setRevising(true);
+        } }, "Revise"))),
+    inbox(h(ui.Button, { size: "xs", variant: "outline", disabled: busy || copying,
+      onClick: () => fileInput.current.click() }, "Import pet pack"), busy || copying),
+    h("input", { ref: fileInput, type: "file", accept: ".png,.webp,.t3pet,.zip", hidden: true, onChange: loadResult }));
 }
