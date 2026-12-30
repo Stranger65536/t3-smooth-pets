@@ -64,4 +64,4 @@ Original Smooth Pets code and documentation are available under the [MIT License
 
 GitHub Actions tests Linux, macOS, and Windows on GitHub-hosted runners and packages both editions on `windows-latest`. When a pull request merges into `main`, CI verifies and uploads both ZIPs with the next patch version.
 
-The private `ai-github-tools` publishing workflow checks for successful merge builds. Its Oracle runner downloads the verified ZIPs, commits the matching version, pushes the version tag, and publishes the release with generated notes. Direct pushes and manual CI runs only test and build.
+The private `ai-github-tools` publishing workflow checks for successful merge builds every ten minutes. Its Oracle runner downloads the verified ZIPs, commits the matching version, pushes the version tag, and publishes the release with generated notes. You can also dispatch that workflow to check for a ready release immediately. Direct pushes and manual runs of the Smooth Pets CI workflow only test and build.
