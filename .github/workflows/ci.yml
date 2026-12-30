@@ -41,10 +41,31 @@ jobs:
     needs: test
     runs-on: windows-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      release-version: ${{ steps.version.outputs.release-version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Prepare the release version for a merged PR
+        id: version
+        if: github.event.repository.private && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $pulls = gh api "repos/$env:GITHUB_REPOSITORY/commits/$env:GITHUB_SHA/pulls"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $merged = ($pulls | ConvertFrom-Json) | Where-Object {
+            $_.merged_at -and $_.base.ref -ceq 'main' -and $_.merge_commit_sha -ceq $env:GITHUB_SHA
+          }
+          if (!$merged) { return }
+          $version = node tools/bump-release-version.cjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "release-version=$version" >> $env:GITHUB_OUTPUT
       - name: Check version and build both editions
         shell: pwsh
         run: |
@@ -60,3 +81,33 @@ jobs:
           name: smooth-pets-extension
           path: dist/*.zip
           if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    needs: package
+    if: github.event.repository.private && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.package.outputs.release-version != ''
+    runs-on: [self-hosted, Linux, smooth-pets-oracle]
+    timeout-minutes: 10
+    concurrency:
+      group: smooth-pets-publish-main
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: smooth-pets-extension
+          path: release-assets
+      - name: Tag the verified build and publish it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.package.outputs.release-version }}
+        run: bash tools/publish-release.sh
