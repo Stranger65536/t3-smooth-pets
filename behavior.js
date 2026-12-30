@@ -15,14 +15,25 @@ function activeSubagents(subagents, limit = 3) {
   return { visible: all.slice(0, limit), overflow: Math.max(0, all.length - limit), waiting: all.slice(limit).some((child) => child.status === "waiting") };
 }
 
-function walkBetween(from, to, time) {
+// A gait ({ speed px/s, step ms }) comes from a streamed walk clip: move at its pace
+// and stop after a whole number of steps, when both feet are down.
+function walkBetween(from, to, time, gait) {
   const distance = Math.hypot(to.x - from.x, to.y - from.y);
-  return { from, to, start: time, duration: Math.max(220, distance * 13) };
+  if (!gait) return { from, to, start: time, duration: Math.max(220, distance * 13) };
+  const steps = Math.max(1, Math.round(distance / (gait.speed * gait.step / 1000)));
+  return { from, to, start: time, duration: steps * gait.step, linear: true };
+}
+
+function wholeSteps(from, to, gait) {
+  if (!gait) return to;
+  const stride = gait.speed * gait.step / 1000;
+  const steps = Math.floor(Math.abs(to.x - from.x) / stride);
+  return steps ? { x: from.x + Math.sign(to.x - from.x) * steps * stride, y: to.y } : to;
 }
 
 function sampleWalk(walk, time) {
   const t = clampUnit((time - walk.start) / walk.duration);
-  const progress = t * t * (3 - 2 * t);
+  const progress = walk.linear ? t : t * t * (3 - 2 * t);
   return {
     point: { x: walk.from.x + (walk.to.x - walk.from.x) * progress, y: walk.from.y + (walk.to.y - walk.from.y) * progress },
     done: t === 1,
@@ -100,7 +111,7 @@ function createBehavior(placement) {
   let crumbIdleSince = null;
   let interactionRound = 0;
 
-  return function update(time, still, { status, options, partner, identity, mascot, forms = [], mascots = [], seats = [], menuOpen = false }) {
+  return function update(time, still, { status, options, partner, identity, mascot, forms = [], mascots = [], seats = [], menuOpen = false, gait, clips, greetMs }) {
     const { layout, position, held } = placement;
     if (homeGeneration !== placement.generation || homeValue !== options.home) {
       homeGeneration = placement.generation;
@@ -148,16 +159,17 @@ function createBehavior(placement) {
     if (encounter) {
       const { targets, a, b, contact, end } = encounter;
       face = targets.side;
+      if (time < a.start) return pose("greet", "greet");
       if (time < contact) {
         placement.move(sampleWalk(a, time).point);
-        return pose("walk", "walk", sampleWalk(b, time).point, -face);
+        return pose(time < a.start + a.duration ? "walk" : "idle", "walk", sampleWalk(b, time).point, -face);
       }
       if (time < end) {
         placement.move(targets.a);
         return pose(encounter.pose, encounter.pose, targets.b, -face);
       }
       if (!encounter.outA) {
-        encounter.outA = walkBetween(targets.a, a.from, time);
+        encounter.outA = walkBetween(targets.a, a.from, time, gait);
         encounter.outB = walkBetween(targets.b, b.from, time);
       }
       const leaving = sampleWalk(encounter.outA, time);
@@ -180,7 +192,7 @@ function createBehavior(placement) {
       if (time >= nextHomeAttempt && Math.hypot(home.x - position.x, home.y - position.y) > 1) {
         const next = returnStep(position, home, layout, options.radius);
         if (next) {
-          walk = walkBetween(position, next, time);
+          walk = walkBetween(position, next, time, gait);
           face = Math.sign(next.x - position.x) || face;
           return pose("walk");
         }
@@ -193,12 +205,15 @@ function createBehavior(placement) {
       const pair = choices[interactionRound % choices.length];
       const targets = pairTargets(position, partner, layout, pair.gap * options.scale);
       nextSocial = time + options.socialEvery * 1000;
-      greetUntil = time + 650;
+      greetUntil = time + (greetMs ?? clips?.greet?.duration ?? 650);
       if (targets) {
-        const a = walkBetween(position, targets.a, time);
-        const b = walkBetween(partner, targets.b, time);
-        const contact = time + Math.max(a.duration, b.duration);
-        encounter = { targets, a, b, contact, end: contact + pair.duration, pose: pair.pose };
+        // A streamed greeting plays to its end before either pet sets off.
+        const start = clips?.greet ? greetUntil : time;
+        const a = walkBetween(position, targets.a, start, gait);
+        const b = walkBetween(partner, targets.b, start);
+        const contact = start + Math.max(a.duration, b.duration);
+        const duration = clips?.[pair.pose]?.duration ?? pair.duration;
+        encounter = { targets, a, b, contact, end: contact + duration, pose: pair.pose };
         interactionRound++;
       }
     }
@@ -220,9 +235,10 @@ function createBehavior(placement) {
       }));
       const perch = composerPerch(options.home, layout);
       const bounds = perch ? { ...layout.bounds, left: perch.left, right: perch.right } : layout.bounds;
-      const target = roamTarget(home, position, { ...layout, bounds, obstacles: [...layout.obstacles, ...occupied] }, options.radius, direction);
+      const room = roamTarget(home, position, { ...layout, bounds, obstacles: [...layout.obstacles, ...occupied] }, options.radius, direction);
+      const target = room && wholeSteps(position, room, gait);
       if (target) {
-        walk = walkBetween(position, target, time);
+        walk = walkBetween(position, target, time, gait);
         face = Math.sign(target.x - position.x) || face;
         direction *= -1;
         return pose("walk");
@@ -235,4 +251,4 @@ function createBehavior(placement) {
   };
 }
 
-if (typeof module === "object" && module.exports) module.exports = { activeSubagents, walkBetween, sampleWalk };
+if (typeof module === "object" && module.exports) module.exports = { activeSubagents, walkBetween, sampleWalk, wholeSteps };

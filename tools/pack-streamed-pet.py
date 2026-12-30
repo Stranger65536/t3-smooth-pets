@@ -14,6 +14,12 @@ def main():
     parser.add_argument("--facing", choices=("left", "right"), default="right")
     parser.add_argument("--behavior", choices=("grounded", "floating"), default="grounded")
     parser.add_argument("--clip", action="append", required=True, metavar="ACTION=FILE.webm")
+    parser.add_argument("--walk-speed", type=float, help="walk clip speed in pixels per second at 100%% size (default 16)")
+    parser.add_argument("--still", action="append", default=[], metavar="ACTION=MS", help="reduced-motion frame time")
+    parser.add_argument("--loop-from", action="append", default=[], metavar="ACTION=MS",
+                        help="after sleep or error ends, repeat from this time")
+    parser.add_argument("--loop-to", action="append", default=[], metavar="ACTION=MS",
+                        help="end of the repeating part; the rest plays when the pet returns to idle")
     args = parser.parse_args()
     name = args.name.strip()
     if not 1 <= len(name.encode("utf-16-le")) // 2 <= 48:
@@ -38,9 +44,22 @@ def main():
     if "idle" not in clips or args.output.suffix.lower() != ".t3pet":
         parser.error("supply an idle clip and an output ending in .t3pet")
 
-    header = json.dumps({"schemaVersion": 3, "format": "streamed-webm", "name": name,
-                         "facing": args.facing, "behavior": args.behavior, "clips": sizes},
-                        ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    manifest = {"schemaVersion": 3, "format": "streamed-webm", "name": name,
+                "facing": args.facing, "behavior": args.behavior, "clips": sizes}
+    if args.walk_speed is not None:
+        if not 1 <= args.walk_speed <= 400:
+            parser.error("walk speed must be from 1 to 400")
+        manifest["walkSpeed"] = args.walk_speed
+    for field, specs in (("stills", args.still), ("loopFrom", args.loop_from), ("loopTo", args.loop_to)):
+        for spec in specs:
+            action, separator, at = spec.partition("=")
+            if not separator or action not in sizes or not at.isdigit() or int(at) > 600000:
+                parser.error(f"expected ACTION=MS for a supplied clip, got {spec!r}")
+            manifest.setdefault(field, {})[action] = int(at)
+    for action, end in manifest.get("loopTo", {}).items():
+        if end <= manifest.get("loopFrom", {}).get(action, end):
+            parser.error(f"--loop-to {action} needs a --loop-from before it")
+    header = json.dumps(manifest, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     if len(header) > 16 * 1024:
         parser.error("the pack header exceeds 16 KiB")
     with args.output.open("xb") as output:

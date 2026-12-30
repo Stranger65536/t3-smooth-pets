@@ -168,7 +168,8 @@ function documentFrame(pet, age, from, to, face, split = false, size = 1, held) 
   const hand = age <= release ? held?.sender : age >= catchAt || (split && t >= 0.72) ? held?.receiver : null;
   const x = hand?.x ?? (split && t > 0 ? to.x : senderX + (to.x - from.x) * travel);
   const y = hand?.y ?? (split && t > 0 ? receiverY : senderY + (receiverY - from.y) * travel - curve * arc * size);
-  const show = motionEase(age / 100);
+  // A streamed sender reaches out from rest, so its page appears once the hand is there.
+  const show = pet.stream ? motionEase((age - 185) / 70) : motionEase(age / 100);
   const stow = 1 - motionEase((age - catchAt - 120) / 140);
   return {
     ...theme, x, y, angle: swish - face * turn * 0.32 * hold + face * 0.14 * catchEase,

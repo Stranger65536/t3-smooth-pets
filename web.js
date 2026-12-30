@@ -192,7 +192,8 @@ function pickerColumn(root, pet, width, viewportWidth) {
 
 function renderPreview(canvas, pet, redraw, size = 1) {
   const sprite = Boolean(pet.path || pet.data);
-  const rig = createPetPlayer(canvas, "rig", pet.color, sprite ? undefined : makeActing(pet.id, motionProfile({ form: "animal" })), size);
+  // Streamed clips are video, so large pets can use a sharper canvas.
+  const rig = createPetPlayer(canvas, "rig", pet.color, sprite ? undefined : makeActing(pet.id, motionProfile({ form: "animal" })), size, pet.stream ? 8 : 4);
   if (!sprite) canvas.dataset.petArt = pet.id;
   const base = sprite ? spritePlayer(canvas, pet, rig, redraw) : rig;
   if (pet.stream) return streamedPetPlayer(canvas, pet, base, redraw);
@@ -548,7 +549,12 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         if (geometryChanged && cue?.kind === "delegate") cue = null;
       }
       const forms = [current.pet.form, current.actors[0]?.pet.form];
+      const stream = current.pet.stream;
+      const walkClip = stream?.clips.walk;
       const result = behave(time, frozen, { status: current.action, identity: current.identity, mascot: current.pet.id,
+        clips: stream?.clips, greetMs: main?.player.greetMs?.(),
+        // Streamed walks are drawn at one pace; 16 px/s at 100% unless the pack says otherwise.
+        gait: walkClip && { speed: (stream.walkSpeed ?? 16) * scale, step: walkClip.duration / 2 },
         options: { ...current.options, home: saved.current, scale }, partner: buddy, forms, seats,
         mascots: [current.pet.id, current.actors[0]?.pet.id],
         menuOpen: Boolean(menu.current || greeting.current || cue || resetAmbient) });
@@ -630,7 +636,8 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
             from, partnerSeat, reveal, stationary);
           const start = documentAnchor(current.pet, placement.position, scale, partnerDirection);
           const end = documentAnchor(childPet, catchPoint, partnerSize, -partnerDirection, true, catchPoint.scale);
-          const size = Math.max(0.8, Math.min(1.5, (scale + partnerSize) / 2));
+          // Use a smaller page for streamed senders.
+          const size = Math.max(0.8, Math.min(1.5, (scale + partnerSize) / 2)) * (current.pet.stream ? 0.55 : 1);
           const split = stationary || !documentPathClear(current.pet, start, end, size, layout);
           handoffCue.document = { start, end, split, size, receiptAt: release + 330, receiptEnd: release + flight + 225 };
           handoffCue.seat = partnerSeat;
@@ -639,7 +646,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         handoff = { reveal, stage: handoffReceiver(current.pet, childPet, handoffAge, from, partnerSeat, reveal, stationary) };
       }
       const sender = handoff && handoffSender(current.pet, handoffAge, handoff.reveal);
-      const senderRig = handoff && current.pet.rig?.clips["handoff-send"];
+      const senderRig = handoff && (current.pet.rig?.clips ?? current.pet.stream?.clips)?.["handoff-send"];
       const release = handoff ? documentMotion(current.pet).release : 0;
       render(main, senderRig ? "handoff-send" : sender?.pose ?? (mainCue && cue.kind !== "delegate" ? mainPose : result.main),
         partnerDirection, placement.position, sender?.effect ?? result.effect,
@@ -688,7 +695,7 @@ function PetScene({ chat, options, pet, pets, home, actors, overflow, overflowWa
         view.node.toggleAttribute("data-pet-receiving", receiving);
         positionBadge(view.node.querySelector(receiving ? ".smooth-pets-arrival-label" : ".smooth-pets-tag:not(.smooth-pets-arrival-label)"),
           shown.x + PET_WIDTH * view.size / 2, shown.y, PET_HEIGHT * view.size, layout, receiving ? "above" : "bottom");
-        const receiverRig = arrival && actor.pet.rig?.clips["handoff-receive"];
+        const receiverRig = arrival && (actor.pet.rig?.clips ?? actor.pet.stream?.clips)?.["handoff-receive"];
         const face = travelling && view.lastPoint ? Math.sign(target.x - view.lastPoint.x) || -direction : -direction;
         render(view, receiverRig ? "handoff-receive" : travelling && !still ? "walk" : pose,
           actor.id === "companion" && !travelling ? result.buddyFace : face, shown,
@@ -979,7 +986,7 @@ function LibraryAudition({ pet, receiver, receiverControl, onlyHandoff = false, 
         start: documentAnchor(pet, { x: node.offsetLeft, y: node.offsetTop }, sourceSize, 1),
         end: documentAnchor(receiver, { x: guestNode.offsetLeft + caught.x, y: guestNode.offsetTop + caught.y },
           guestSize, -1, true, caught.scale, 60),
-        size: sourceSize,
+        size: sourceSize * (pet.stream ? 0.55 : 1),
       };
     }
     const clock = connectPetClock(node.ownerDocument, (time, still) => {
@@ -1004,7 +1011,7 @@ function LibraryAudition({ pet, receiver, receiverControl, onlyHandoff = false, 
         if (action !== "sleep") return;
       }
       const sender = handoff && handoffSender(pet, still ? 800 : age, reveal);
-      const senderRig = handoff && !playback.finished && pet.rig?.clips["handoff-send"];
+      const senderRig = handoff && !playback.finished && (pet.rig?.clips ?? pet.stream?.clips)?.["handoff-send"];
       const { release, flight } = handoff ? documentMotion(pet) : {};
       const pose = senderRig ? "handoff-send" : sender ? (playback.finished ? "idle" : still ? "present" : sender.pose) : action;
       player.set(pose, time);
@@ -1016,7 +1023,7 @@ function LibraryAudition({ pet, receiver, receiverControl, onlyHandoff = false, 
         guestNode.style.opacity = String(still ? 1 : stage.opacity);
         guestNode.style.transform = still ? "" : `translate(${stage.x}px,${stage.y}px) scale(${stage.scale})`;
         guestNode.style.clipPath = !still && stage.clip ? `inset(0 ${stage.clip}% 0 0)` : "";
-        const receiverRig = !playback.finished && receiver.rig?.clips["handoff-receive"];
+        const receiverRig = !playback.finished && (receiver.rig?.clips ?? receiver.stream?.clips)?.["handoff-receive"];
         guestPlayer.set(receiverRig ? "handoff-receive" : still && !playback.finished ? "present" : stage.pose ?? "idle", time);
         guestPlayer.frame(time, still, -1, undefined, undefined, DOCUMENT_MOTION_ONLY, receiverRig
           ? rigHandoffTime(receiver, "handoff-receive", age, release + flight, duration) : undefined);
