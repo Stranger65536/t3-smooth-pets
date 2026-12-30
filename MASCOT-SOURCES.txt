@@ -1,5 +1,6 @@
 Twenty coding tools • image sources
 The community selections are interchangeable. Inclusion does not imply endorsement or grant reuse rights.
+Original Smooth Pets code is covered by LICENSE. The artwork and marks identified here retain their respective source terms.
 
 OpenAI Codex • OpenAI pet • First idle frame from the OpenAI demo.
 main/01-OpenAI-Codex-Codey.png  https://learn.chatgpt.com/images/codex/app/pets/codex-spritesheet.webp

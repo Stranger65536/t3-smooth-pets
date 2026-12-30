@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'plugin.json') -Raw | ConvertFrom-Json
-$entries = @('plugin.json', 'MASCOT-SOURCES.txt') + @($manifest.entries.web) + @($manifest.entries.styles) + @($manifest.assets)
+$entries = @('plugin.json', 'LICENSE', 'MASCOT-SOURCES.txt') + @($manifest.entries.web) + @($manifest.entries.styles) + @($manifest.assets)
 $dist = $OutputDirectory
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
 $suffix = if ($Edition -eq 'Agent') { '-agent' } else { '' }

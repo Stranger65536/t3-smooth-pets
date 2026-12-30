@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ fromJSON(matrix.runner) }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux
+            runner: ${{ github.event.repository.private && github.event_name == 'push' && github.ref == 'refs/heads/main' && '["self-hosted","Linux","smooth-pets-oracle"]' || '["ubuntu-latest"]' }}
+          - platform: macOS
+            runner: ${{ github.event.repository.private && github.event_name == 'push' && github.ref == 'refs/heads/main' && '["self-hosted","macOS","smooth-pets-mac"]' || '["macos-latest"]' }}
+          - platform: Windows
+            runner: '["windows-latest"]'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node --test
+
+  package:
+    name: Package extension
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check version and build both editions
+        shell: pwsh
+        run: |
+          $manifest = Get-Content -LiteralPath plugin.json -Raw | ConvertFrom-Json
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$($manifest.version)") {
+            throw "Tag does not match plugin.json version $($manifest.version)"
+          }
+          ./package-extension.ps1
+          ./package-extension.ps1 -Edition Agent
+          ./tools/Test-ExtensionArchives.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smooth-pets-extension
+          path: dist/*.zip
+          if-no-files-found: error

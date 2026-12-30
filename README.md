@@ -57,3 +57,9 @@ The [window overlay host patch](patches/t3ex-window-overlay.patch) is bundled as
 The extension uses the rig. In Windows Chromium, the two fixture sequences sampled at 60 Hz gave 904 consecutive frame pairs per renderer. The rig held an identical silhouette for 11 pairs versus 647 for the authored frames, and its p95 silhouette change was 1.91% of the canvas versus 2.96%. These results repeated at emulated device scale factors of 1, 1.25, and 1.5. Both use a 2× backing canvas at those factors. Draw submission p95 was about 0.1 ms for the rig and 0.2–0.3 ms for authored frames. This measures one companion’s silhouette continuity and CPU submission, with shared scene positions controlled. Native display presentation and production-art authoring time remain follow-up checks. The authored-frame implementation remains available in the fixture.
 
 Run the dependency-free tests with `node --test` from the project directory.
+
+## License and release builds
+
+Original Smooth Pets code and documentation are available under the [MIT License](LICENSE). Third-party mascot artwork follows its source terms in [MASCOT-SOURCES.txt](MASCOT-SOURCES.txt). The companion T3EX patches carry their upstream [license notice](patches/T3EX-LICENSE).
+
+GitHub Actions runs the Node tests on Linux, macOS, and Windows, then builds and verifies both ZIP editions on `windows-latest`. Pushes to `main` in the private repository use the `smooth-pets-oracle` and `smooth-pets-mac` self-hosted labels. Pull requests, tag builds, and manual runs use GitHub-hosted workers. The workflow uploads ZIPs as build artifacts.
