@@ -1,0 +1,4 @@
+self-hosted-runner:
+  labels:
+    - smooth-pets-oracle
+    - smooth-pets-mac
