@@ -62,6 +62,6 @@ Run the dependency-free tests with `node --test` from the project directory.
 
 Original Smooth Pets code and documentation are available under the [MIT License](LICENSE). Third-party mascot artwork follows its source terms in [MASCOT-SOURCES.txt](MASCOT-SOURCES.txt). The companion T3EX patches carry their upstream [license notice](patches/T3EX-LICENSE).
 
-GitHub Actions tests Linux, macOS, and Windows on GitHub-hosted runners and packages both editions on `windows-latest`. When a pull request merges into `main`, CI verifies and uploads both ZIPs with the next patch version.
+Pull requests and manual CI runs use GitHub-hosted Linux, macOS, and Windows runners. CI packages both editions on `windows-latest`.
 
-The private `ai-github-tools` publishing workflow checks for successful merge builds every ten minutes. Its Oracle runner downloads the verified ZIPs, commits the matching version, pushes the version tag, and publishes the release with generated notes. You can also dispatch that workflow to check for a ready release immediately. Direct pushes and manual runs of the Smooth Pets CI workflow only test and build.
+The private `ai-github-tools` workflow checks for owner-merged pull requests on `main` every ten minutes. It tests the exact merge on the private Oracle and Mac runners and on GitHub-hosted `windows-latest`. Windows builds and verifies both ZIPs, then Oracle pushes the matching version commit and tag and publishes the release. You can dispatch the private workflow to check for a ready release immediately.
