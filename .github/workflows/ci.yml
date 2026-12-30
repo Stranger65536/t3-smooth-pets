@@ -14,18 +14,25 @@ permissions:
 jobs:
   test:
     name: ${{ matrix.platform }}
-    runs-on: ${{ fromJSON(matrix.runner) }}
+    runs-on: ${{
+      fromJSON(matrix.selfHosted && github.event.repository.private &&
+        ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+         (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) &&
+        matrix.selfHosted || matrix.hosted)
+      }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: Linux
-            runner: ${{ github.event.repository.private && github.event_name == 'push' && github.ref == 'refs/heads/main' && '["self-hosted","Linux","smooth-pets-oracle"]' || '["ubuntu-latest"]' }}
+            selfHosted: '["self-hosted","Linux","smooth-pets-oracle"]'
+            hosted: '["ubuntu-latest"]'
           - platform: macOS
-            runner: ${{ github.event.repository.private && github.event_name == 'push' && github.ref == 'refs/heads/main' && '["self-hosted","macOS","smooth-pets-mac"]' || '["macos-latest"]' }}
+            selfHosted: '["self-hosted","macOS","smooth-pets-mac"]'
+            hosted: '["macos-latest"]'
           - platform: Windows
-            runner: '["windows-latest"]'
+            hosted: '["windows-latest"]'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
