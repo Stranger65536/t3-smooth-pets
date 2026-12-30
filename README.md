@@ -22,7 +22,7 @@ The library contains Clawd, Moffy, and Dafeiyu from Desk Pets, 40 mascots from t
 
 Subagent arrivals, verified completion, failure, and cancellation have distinct staging. The parent acknowledges an observed arrival and signals delegation when the feed provides a matching parent. A child that disappears without a recorded outcome leaves neutrally. Quiet mode suppresses these ceremonies. Reduced motion keeps a stationary state cue. The default continues to show a single pet. Increase **Show at most** in **Subagents** to include child actors.
 
-On Windows, run `./package-extension.ps1` to build the ZIP in `dist/`, then choose **Upload ZIP** in T3EX. Window-wide persistence targets the companion patch for T3 Code 0.1.17. Stock T3EX uses the main-chat overlay.
+Download the standard ZIP from the [latest release](https://github.com/Stranger65536/t3-smooth-pets/releases/latest), then choose **Upload ZIP** in T3EX. On Windows, you can also run `./package-extension.ps1` to build the ZIP locally in `dist/`. Window-wide persistence targets the companion patch for T3 Code 0.1.17. Stock T3EX uses the main-chat overlay.
 
 ### Create and attach custom pets
 
