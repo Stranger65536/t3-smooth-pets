@@ -16,9 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Linux is tested by the private CI workflow. macos-latest is Apple silicon, which it does not cover.
         include:
-          - platform: Linux
-            runner: ubuntu-latest
           - platform: macOS
             runner: macos-latest
           - platform: Windows
